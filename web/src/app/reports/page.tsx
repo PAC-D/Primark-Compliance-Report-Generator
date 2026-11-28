@@ -15,6 +15,7 @@ import { useArrival } from "@/lib/motion";
 import { monthFrom, monthName, withMonth } from "@/lib/query";
 import { cn } from "@/lib/utils";
 import { Section } from "../dashboard/parts";
+import { SupplierEmails } from "./SupplierEmails";
 
 type Item = { count: number; updated: string; folder?: string; file?: string } | null;
 type Status = { total_suppliers: number; total_factories: number; outputs: Record<string, Item> };
@@ -148,6 +149,7 @@ function ReportsPage() {
           </Table>
         </div>
       </Section>
+      <SupplierEmails month={month} busy={busy} tick={tick} />
     </section>
   );
 }
