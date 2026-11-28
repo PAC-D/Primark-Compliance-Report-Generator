@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MonthPicker } from "@/components/MonthPicker";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { apiGet, fileUrl } from "@/lib/api";
 import { useDownload } from "@/lib/download";
 import { useArrival } from "@/lib/motion";
@@ -46,7 +47,14 @@ function SupplierCompliancePage() {
           <MonthPicker latest={latest} value={month} onChange={(m) => go(supplier, m)} />
         </div>
       </div>
-      <div className="relative z-20 max-w-xl"><Search month={month} onPick={(s) => go(s)} /></div>
+      {/* the way in: a card of its own at the top, so it never reads as part of the header or the list below */}
+      <Card className="relative z-20 gap-2.5 overflow-visible px-4.5">
+        <div>
+          <h2 className="text-base font-semibold">Open a supplier report</h2>
+          <p className="text-xs text-ink2">Type part of a supplier or factory name, then pick a result.</p>
+        </div>
+        <div className="max-w-2xl"><Search month={month} onPick={(s) => go(s)} /></div>
+      </Card>
       {problem && <p className="text-danger" role="alert">{problem}</p>}
       {month && (supplier
         ? <SupplierView key={supplier} supplier={supplier} month={month} />
@@ -122,7 +130,7 @@ function FollowUpLinks({ month }: { month: string }) {
   if (problem) return <p className="text-danger" role="alert">{problem}</p>;
   return (
     <div ref={scope} className={cn("transition-opacity duration-200", loaded?.month !== month && "opacity-50")}>
-      <Section title="Follow-up required" caption={loaded ? `Below 40% this month and on the 3-month average · ${monthName(loaded.month)}` : "Loading"}>
+      <Section title="Follow-up required" caption={loaded ? `Below 40% this month and on the 3-month average · ${monthName(loaded.month)} · pick one to open its report` : "Loading"}>
         {loaded && loaded.rows.length === 0 && <p className="px-4.5 text-ink2">No supplier needs follow-up this month.</p>}
         <ul className="border-t border-line">
           {loaded?.rows.map((s) => (

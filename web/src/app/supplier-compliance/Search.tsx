@@ -44,10 +44,12 @@ export function Search({ month, onPick }: { month: string | null; onPick: (suppl
   const r = found?.q === text && found.month === month ? found.r : null; // never older text's or another month's results
 
   return (
-    <Command shouldFilter={false} value={active} onValueChange={setActive} className="relative overflow-visible! bg-transparent p-0"
+    <Command shouldFilter={false} value={active} onValueChange={setActive} label="Search supplier or factory"
+      // a clear field: 40px tall, its edge in ink2 (3:1 or better on the card in both themes), not the faint hairline
+      className="relative overflow-visible! bg-transparent p-0 [&_[data-slot=command-input-wrapper]]:p-0 [&_[data-slot=input-group]]:h-10! [&_[data-slot=input-group]]:border-ink2!"
       onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }}>
-      <CommandInput value={q} onValueChange={setQ} placeholder="Search a supplier or factory" aria-label="Search a supplier or factory" disabled={!month}
-        className="h-9" />
+      <CommandInput value={q} onValueChange={setQ} placeholder="Search supplier or factory" disabled={!month}
+        className="h-10 text-sm" />
       {open && (
         <CommandList className="absolute top-full right-0 left-0 z-30 mt-1 rounded-xl bg-popover p-1 shadow-(--pop)">
           {problem && <div role="alert" className="px-2 py-3 text-danger">{problem}</div>}
