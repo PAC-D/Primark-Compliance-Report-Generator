@@ -14,6 +14,7 @@ workbook, a KPI report and raw-data extracts.
 - [Server setup (one time)](#server-setup-one-time)
 - [Releasing](#releasing)
 - [Usage](#usage)
+- [Supplier emails: Microsoft 365 setup](#supplier-emails-microsoft-365-setup-for-the-it-admin)
 - [Testing](#testing)
 - [Data & Confidentiality](#data--confidentiality)
 
@@ -203,6 +204,49 @@ every other country is CN; a supplier with countries from both is CN.
 Settings (environment): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`,
 `DB_PASSWORD`, `DB_SSLMODE`, `OUTPUT_DIR`, `PDF_WORKERS` (default 2; blank, non-numeric or below 1 also gives 2),
 `ALLOWED_ORIGINS` (comma-separated; POSTs from other origins are refused).
+
+## Supplier emails: Microsoft 365 setup (for the IT admin)
+
+The dashboard emails each supplier its monthly report from the shared mailbox
+`primark@pac-d.com`, using Microsoft Graph. Until the four keys below are in
+the server's `.env`, the send buttons stay disabled.
+
+1. Entra admin center, App registrations, New registration. Name it
+   "TPS Compliance Dashboard mailer", single tenant.
+2. API permissions, Microsoft Graph, **Application** permission `Mail.Send`.
+   Grant admin consent.
+3. Restrict the app to the one mailbox with Exchange Online RBAC for
+   Applications: create a management scope matching `primark@pac-d.com` and
+   assign the role "Application Mail.Send" to the app's service principal,
+   using that scope.
+   - The older alternative is an `ApplicationAccessPolicy` with
+     `-AccessRight RestrictAccess`.
+   - Check the restriction with `Test-ServicePrincipalAuthorization` /
+     `Test-ApplicationAccessPolicy`.
+4. Certificates & secrets, New client secret, 24 months. Note the expiry date.
+5. Send the tenant ID, client ID and secret to whoever edits the server's
+   `.env`. Never send them by email in plain text; use a password manager
+   share.
+6. When the secret expires, create a new one and replace `MS_CLIENT_SECRET`.
+   The dashboard shows Graph's 401 as "Email sending credentials expired or
+   invalid".
+
+Put the values in the server's `.env` only (never in git), then run
+`docker compose up -d`:
+
+```
+MS_TENANT_ID=<directory (tenant) ID>
+MS_CLIENT_ID=<application (client) ID>
+MS_CLIENT_SECRET=<client secret value>
+MAIL_FROM=primark@pac-d.com
+```
+
+**Go-live gate.** No real supplier email is sent until both of these pass:
+
+- a test send to your own address, checked in Outlook desktop, Outlook web
+  and on a phone;
+- `Test-ServicePrincipalAuthorization` shows the app can send only as
+  `primark@pac-d.com`.
 
 ## Testing
 
