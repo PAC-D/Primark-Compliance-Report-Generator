@@ -1,5 +1,7 @@
 """PostgreSQL connection, schema and table maintenance."""
 
+from datetime import date
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -61,6 +63,7 @@ def init_db() -> None:
         conn.commit()
     init_supplier_emails_table()
     ensure_indexes()
+    ensure_email_log()
 
 
 def ensure_indexes() -> None:
@@ -110,3 +113,60 @@ def set_supplier_emails(emails_by_supplier: dict[str, list[str]]) -> None:
                     text("INSERT INTO supplier_emails (supplier_name, email) VALUES (:supplier, :email) "
                          "ON CONFLICT DO NOTHING"),
                     [{"supplier": supplier, "email": email} for email in emails])
+
+
+def ensure_email_log() -> None:
+    """Creates the supplier_email_log table (one row per send attempt) if missing."""
+    with get_engine().begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS supplier_email_log (
+                id SERIAL PRIMARY KEY,
+                report_month DATE NOT NULL,
+                supplier TEXT NOT NULL,
+                region TEXT NOT NULL,
+                recipients TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT,
+                sent_at TIMESTAMPTZ DEFAULT now()
+            )
+        """))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS supplier_email_log_month_supplier_idx "
+                          "ON supplier_email_log (report_month, supplier)"))
+
+
+def log_email(report_month: date, supplier: str, region: str, recipients: list[str],
+              status: str, error: str | None = None) -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("""
+            INSERT INTO supplier_email_log (report_month, supplier, region, recipients, status, error)
+            VALUES (:m, :s, :r, :rec, :st, :e)
+        """), {"m": report_month, "s": supplier, "r": region, "rec": ", ".join(recipients), "st": status, "e": error})
+
+
+def email_statuses(report_month: date) -> dict[str, dict]:
+    """Latest sent/unknown row per supplier for the month; failed-only suppliers are left out."""
+    with get_engine().begin() as conn:
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (supplier) supplier, status, sent_at, recipients
+            FROM supplier_email_log
+            WHERE report_month = :m AND status IN ('sent', 'unknown')
+            ORDER BY supplier, sent_at DESC, id DESC
+        """), {"m": report_month}).fetchall()
+    return {r.supplier: {"status": r.status, "sent_at": r.sent_at.isoformat(), "recipients": r.recipients}
+            for r in rows}
+
+
+def email_summary(report_month: date) -> dict[str, dict]:
+    """Per region with rows: last send time and distinct suppliers by their latest status."""
+    with get_engine().begin() as conn:
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (region, supplier) region, supplier, status, sent_at
+            FROM supplier_email_log WHERE report_month = :m
+            ORDER BY region, supplier, sent_at DESC, id DESC
+        """), {"m": report_month}).fetchall()
+    out: dict[str, dict] = {}
+    for r in rows:
+        d = out.setdefault(r.region, {"last_sent": r.sent_at.isoformat(), "sent": 0, "failed": 0, "unknown": 0})
+        d[r.status] += 1
+        d["last_sent"] = max(d["last_sent"], r.sent_at.isoformat())
+    return out

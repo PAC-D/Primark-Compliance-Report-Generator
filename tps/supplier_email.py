@@ -1,8 +1,12 @@
 """The monthly supplier email: subject, HTML letter, inline logos."""
 from datetime import date
 
+from tps.common import report_region, split_emails
 from tps.config import ASSETS_DIR
+from tps.db import email_statuses
 from tps.mailer import Attachment
+from tps.metrics.summary import get_supplier_emails_map
+from tps.metrics.supplier import get_supplier_countries_by_month
 from tps.reports.html import _env
 
 ENABLED_REGIONS: set[str] = {"BD"}  # add "CN" to switch China on
@@ -30,3 +34,25 @@ def render_email(supplier: str, report_month: date) -> str:
 
 def logo_attachments() -> list[Attachment]:
     return list(_LOGOS)
+
+
+def plan_recipients(report_month: date, region: str) -> dict:
+    """Who gets this month's mail in a region: to_send, skipped (no address), already_sent."""
+    month = f"{report_month:%Y-%m}"
+    emails_map = get_supplier_emails_map()
+    done = email_statuses(report_month)
+    plan = {"to_send": [], "skipped": [], "already_sent": []}
+    for supplier, m, countries in get_supplier_countries_by_month():
+        if m != month or report_region(countries) != f"{region}_Region":
+            continue
+        emails = split_emails(emails_map.get(supplier.strip().lower()))
+        if supplier in done:
+            plan["already_sent"].append({"supplier": supplier, "emails": emails,
+                                         "status": done[supplier]["status"], "sent_at": done[supplier]["sent_at"]})
+        elif emails:
+            plan["to_send"].append({"supplier": supplier, "emails": emails})
+        else:
+            plan["skipped"].append({"supplier": supplier, "reason": "No email address on the Suppliers page"})
+    for lst in plan.values():
+        lst.sort(key=lambda x: x["supplier"].lower())
+    return plan

@@ -28,3 +28,32 @@ def test_logos_are_inline():
     logos = se.logo_attachments()
     assert [(a.content_id, a.content_type) for a in logos] == [("pacd-logo", "image/png"), ("primark-logo", "image/png")]
     assert all(a.content[:4] == b"\x89PNG" for a in logos)
+
+
+from unittest.mock import patch
+
+ROWS = [("Alpha Ltd", "2026-10", ["Bangladesh"]), ("beta co ", "2026-10", ["India", "Sri Lanka"]),
+        ("Mixed", "2026-10", ["Bangladesh", "China"]), ("Gamma", "2026-10", ["Pakistan"]),
+        ("Old", "2026-09", ["Bangladesh"]), ("Done", "2026-10", ["Turkey"])]
+EMAILS = {"alpha ltd": "a@x.com; a2@x.com", "beta co": "b@x.com", "mixed": "m@x.com", "done": "d@x.com"}
+SENT = {"Done": {"status": "sent", "sent_at": "2026-11-02T09:00:00+00:00", "recipients": "d@x.com"}}
+
+
+def plan(month, region):
+    with patch("tps.supplier_email.get_supplier_countries_by_month", return_value=ROWS),          patch("tps.supplier_email.get_supplier_emails_map", return_value=EMAILS),          patch("tps.supplier_email.email_statuses", return_value=SENT):
+        return se.plan_recipients(month, region)
+
+
+def test_bd_plan():
+    p = plan(M, "BD")
+    assert p["to_send"] == [{"supplier": "Alpha Ltd", "emails": ["a@x.com", "a2@x.com"]},
+                            {"supplier": "beta co ", "emails": ["b@x.com"]}]
+    assert p["skipped"] == [{"supplier": "Gamma", "reason": "No email address on the Suppliers page"}]
+    assert [s["supplier"] for s in p["already_sent"]] == ["Done"]
+    assert p["already_sent"][0]["status"] == "sent"
+
+
+def test_cn_plan_takes_mixed_suppliers():
+    p = plan(M, "CN")
+    assert p["to_send"] == [{"supplier": "Mixed", "emails": ["m@x.com"]}]
+    assert p["skipped"] == [] and p["already_sent"] == []
