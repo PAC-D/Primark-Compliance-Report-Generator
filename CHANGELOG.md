@@ -1,5 +1,33 @@
 # Version History
 
+## v3.2.0 — 2026-11-28
+
+Suppliers get their monthly report by email, one click per region.
+
+### Added
+
+- **Supplier emails** on the Reports page: **Send to BD suppliers** emails
+  every BD supplier with lines in the month its own compliance PDF and
+  raw-data Excel, from `primark@pac-d.com` through Microsoft Graph. Sent mail
+  lands in the shared mailbox's Sent Items. CN is listed but switched off.
+  - A confirmation dialog lists who gets mail and at which addresses, who is
+    skipped and why, and who was already sent for the month ("Send again"
+    includes them).
+  - **Send a test** sends the first supplier's real email, marked `[TEST]`,
+    to one address of your choice, and records nothing.
+  - Sends run as a normal job: one at a time, 2.5 s apart, with progress and
+    Cancel. The result counts sent, failed, skipped and unknown (timed out:
+    check Sent Items before sending again).
+- **Send log**: the `supplier_email_log` table records every attempt. It is
+  created automatically when the app starts.
+
+### Setup
+
+- Needs the README's "Supplier emails: Microsoft 365 setup" (done by the IT
+  admin) and four `.env` keys: `MS_TENANT_ID`, `MS_CLIENT_ID`,
+  `MS_CLIENT_SECRET`, `MAIL_FROM`. Until they are set, the buttons stay
+  disabled with "Email sending isn't set up yet."
+
 ## v3.1.0 — 2026-11-21
 
 The dashboard is rebuilt on shadcn components and the PDFs are sharper.
