@@ -11,8 +11,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from tps import actions, config
+from tps import actions, config, mailer, supplier_email
 from tps.common import json_safe, safe_filename
+from tps.db import email_summary
 from tps.extract import supplier_data_zip, supplier_workbook
 from tps.jobs import Busy, Job, JobRunner
 from tps.metrics.dashboard import Filters, filter_options, kpi, search, supplier_compliance
@@ -40,6 +41,15 @@ def _month(value: str) -> date:
         return date.fromisoformat(value + "-01")
     except ValueError:
         raise HTTPException(400, "Month must look like 2026-08.")
+
+
+REGIONS = ("BD", "CN")
+
+
+def _region(value: str) -> str:
+    if value.upper() not in REGIONS:
+        raise HTTPException(400, "Region must be BD or CN.")
+    return value.upper()
 
 
 def _output_relative(path: Path) -> str:
@@ -256,6 +266,35 @@ def make_router(runner: JobRunner) -> APIRouter:
         buffer = BytesIO()
         actions.supplier_emails_workbook().save(buffer)
         return _attachment(buffer.getvalue(), f"Supplier_Emails_{date.today():%Y-%m-%d}.xlsx", XLSX)
+
+    @router.get("/email/status")
+    def email_status(month: str):
+        report_month = _month(month)
+        summary = email_summary(report_month)
+        return {"configured": mailer.configured(),
+                "regions": {r: {"enabled": r in supplier_email.ENABLED_REGIONS, "summary": summary.get(r)}
+                            for r in REGIONS}}
+
+    @router.get("/email/preview")
+    def email_preview(month: str, region: str):
+        return json_safe(supplier_email.plan_recipients(_month(month), _region(region)))
+
+    def email_job(label, month, region, fn, *extra, **kwargs):
+        report_month, region = _month(month), _region(region)
+        if not mailer.configured():
+            raise HTTPException(400, "Email sending isn't set up yet.")
+        if region not in supplier_email.ENABLED_REGIONS:
+            raise HTTPException(400, f"{region} emails are switched off.")
+        return start(f"{label} · {region} · {report_month:%B %Y}", fn, report_month, region, *extra, **kwargs)
+
+    @router.post("/email/send")
+    def email_send(month: str = Form(), region: str = Form(), resend: str | None = Form(default=None)):
+        return email_job("Supplier Emails", month, region, actions.send_supplier_emails,
+                         resend=(resend or "").lower() in ("1", "on", "true"))
+
+    @router.post("/email/test")
+    def email_test(month: str = Form(), region: str = Form(), to: str = Form()):
+        return email_job("Test Email", month, region, actions.send_test_email, to)
 
     @router.get("/logs")
     def logs():

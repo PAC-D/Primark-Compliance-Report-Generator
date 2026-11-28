@@ -394,3 +394,79 @@ def test_dashboard_sends_only_the_follow_up_emails(client):
     with patch("api.routes.summary_context", return_value=context):
         body = client.get("/api/dashboard", params={"month": "2026-08"}).json()
     assert body["email_map"] == {"acme": "a@x.com"}
+
+
+# ---- supplier emails ----
+
+def test_email_status(client):
+    summary = {"BD": {"last_sent": None, "sent": 2, "failed": 0, "unknown": 0}}
+    with patch("api.routes.mailer.configured", return_value=True), \
+            patch("api.routes.email_summary", return_value=summary):
+        body = client.get("/api/email/status", params={"month": "2026-10"}).json()
+    assert body["configured"] is True
+    assert body["regions"]["BD"] == {"enabled": True, "summary": summary["BD"]}
+    assert body["regions"]["CN"] == {"enabled": False, "summary": None}
+
+
+def test_email_preview(client):
+    with patch("api.routes.supplier_email.plan_recipients", return_value={"to_send": []}) as plan:
+        body = client.get("/api/email/preview", params={"month": "2026-10", "region": "bd"}).json()
+    assert body == {"to_send": []}
+    assert plan.call_args.args == (date(2026, 10, 1), "BD")
+
+
+def test_preview_rejects_bad_region(client):
+    r = client.get("/api/email/preview", params={"month": "2026-10", "region": "XX"})
+    assert (r.status_code, r.json()) == (400, {"error": "Region must be BD or CN."})
+
+
+@pytest.mark.parametrize("path,data", [("send", {}), ("test", {"to": "a@b.co"})])
+def test_email_post_refused_when_not_configured(client, path, data):
+    with patch("api.routes.mailer.configured", return_value=False), \
+            patch("tps.actions.send_supplier_emails") as send, patch("tps.actions.send_test_email") as test:
+        r = client.post(f"/api/email/{path}", data={"month": "2026-10", "region": "BD", **data})
+    assert (r.status_code, r.json()) == (400, {"error": "Email sending isn't set up yet."})
+    assert not send.called and not test.called
+    assert client.get("/api/job").json() is None
+
+
+@pytest.mark.parametrize("path,data", [("send", {}), ("test", {"to": "a@b.co"})])
+def test_email_post_refused_for_cn(client, path, data):
+    with patch("api.routes.mailer.configured", return_value=True):
+        r = client.post(f"/api/email/{path}", data={"month": "2026-10", "region": "CN", **data})
+    assert (r.status_code, r.json()) == (400, {"error": "CN emails are switched off."})
+
+
+def test_email_post_bad_region(client):
+    r = client.post("/api/email/send", data={"month": "2026-10", "region": "XX"})
+    assert (r.status_code, r.json()) == (400, {"error": "Region must be BD or CN."})
+
+
+def test_send_starts_job_with_resend(client):
+    with patch("api.routes.mailer.configured", return_value=True), \
+            patch("tps.actions.send_supplier_emails", return_value=actions.Result("Sent")) as send:
+        job = client.post("/api/email/send", data={"month": "2026-10", "region": "bd", "resend": "1"}).json()
+    assert send.call_args.args == (date(2026, 10, 1), "BD")
+    assert send.call_args.kwargs["resend"] is True
+    assert job["name"] == "Supplier Emails · BD · October 2026"
+    assert job["state"] == "done"
+
+
+def test_send_without_resend(client):
+    with patch("api.routes.mailer.configured", return_value=True), \
+            patch("tps.actions.send_supplier_emails", return_value=actions.Result("Sent")) as send:
+        client.post("/api/email/send", data={"month": "2026-10", "region": "BD"})
+    assert send.call_args.kwargs["resend"] is False
+
+
+def test_test_send_starts_job(client):
+    with patch("api.routes.mailer.configured", return_value=True), \
+            patch("tps.actions.send_test_email", return_value=actions.Result("Sent")) as test:
+        job = client.post("/api/email/test", data={"month": "2026-10", "region": "BD", "to": "me@x.com"}).json()
+    assert test.call_args.args == (date(2026, 10, 1), "BD", "me@x.com")
+    assert job["name"] == "Test Email · BD · October 2026"
+
+
+def test_email_send_needs_origin(output, runner):
+    r = TestClient(create_app(runner)).post("/api/email/send", data={"month": "2026-10", "region": "BD"})
+    assert r.status_code == 403

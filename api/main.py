@@ -23,9 +23,10 @@ def create_app(runner: JobRunner | None = None) -> FastAPI:
     async def lifespan(_app):
         if real:  # the served app only; tests pass their own runner and never touch the DB
             from tps.config import setup_logging
-            from tps.db import ensure_indexes
+            from tps.db import ensure_email_log, ensure_indexes
             setup_logging()
             ensure_indexes()
+            ensure_email_log()
         yield
 
     app = FastAPI(lifespan=lifespan)
