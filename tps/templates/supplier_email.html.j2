@@ -1,0 +1,59 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr><td align="center" style="padding:36px 16px 28px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;font-family:Arial,Helvetica,sans-serif;color:#1F2430">
+<tr><td style="padding:0 0 18px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    <td align="left" valign="middle"><img src="cid:pacd-logo" alt="PAC-D" height="23" style="display:block;height:23px;width:auto;border:0"></td>
+    <td align="right" valign="middle"><img src="cid:primark-logo" alt="Primark" height="19" style="display:block;height:19px;width:auto;border:0"></td>
+  </tr></table>
+</td></tr>
+<tr><td style="border-top:2px solid #002A62;font-size:0;line-height:0;height:3px">&nbsp;</td></tr>
+<tr><td style="border-top:1px solid #00A2D3;font-size:0;line-height:0;height:1px">&nbsp;</td></tr>
+<tr><td style="padding:22px 0 26px">
+  <div style="font-size:19px;line-height:1.3;font-weight:bold;color:#002A62">TPS Compliance Monthly Report</div>
+  <div style="font-size:13px;line-height:1.5;color:#5B6270;margin-top:3px">Transit Packaging Optimization Program &middot; Initial Lines Only</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px;font-size:13px;line-height:1.5">
+    <tr><td style="color:#5B6270;padding:2px 18px 2px 0;white-space:nowrap;vertical-align:top">Supplier</td><td style="color:#1F2430;font-weight:bold;padding:2px 0">{{ supplier }}</td></tr>
+    <tr><td style="color:#5B6270;padding:2px 18px 2px 0;white-space:nowrap;vertical-align:top">Report month</td><td style="color:#1F2430;padding:2px 0">{{ month }}</td></tr>
+    <tr><td style="color:#5B6270;padding:2px 18px 2px 0;white-space:nowrap;vertical-align:top">Attached</td><td style="color:#1F2430;padding:2px 0">Compliance report (PDF) and raw data (Excel)</td></tr>
+  </table>
+</td></tr>
+<tr><td style="font-size:15px;line-height:1.6;color:#1F2430;text-align:justify">
+  <p style="margin:0 0 16px">Dear Valued Supplier,</p>
+  <p style="margin:0 0 16px">Greetings</p>
+  <p style="margin:0 0 16px">Please find attached your monthly TPS compliance report.</p>
+  <p style="margin:0 0 16px">It is a <b>mandatory</b> requirement that you submit carton details in TPS and receive approval by PAC-D or Primark <b>BEFORE</b> ordering bulk cartons. This gives Primark advance visibility of proposed carton dimensions, so cartons are fully packed and optimised for container loading and pallet stacking.</p>
+  <p style="margin:0 0 16px">Compliance with this process is now being monitored closely and reported to the Primark compliance team. Data is also shared with Sourcing to be included in the overall Supplier Scorecard.</p>
+  <p style="margin:0 0 16px">It is essential to achieve carton approval in TPS, as failure could result in order shipments/deliveries being held or rejected. Your compliance score is calculated from the count of visible lines and the approval status of each line. Any suppliers consistently scoring below <b>40%</b> must attend a formal meeting with Primark and undertake refresher training.</p>
+  <p style="margin:0 0 8px">Noncompliance will be counted if any of the below in the packaging confirmation status on the handover date are found.</p>
+  <ul style="margin:0 0 16px;padding-left:22px">
+    <li style="margin:0 0 2px">Pending</li>
+    <li style="margin:0 0 2px">Approval Rejected</li>
+    <li style="margin:0 0 2px">Approved but (After HoD)</li>
+    <li style="margin:0">Escalated</li>
+  </ul>
+  <p style="margin:0 0 16px">As a reminder, the TPS can be accessed using the following link:<br><a href="https://primarkpkg.evcargotech.com/" style="color:#00658A;font-weight:bold;text-decoration:underline">https://primarkpkg.evcargotech.com/</a></p>
+  <p style="margin:0 0 18px">If you do not have a login or require further training, please don't hesitate to contact the PAC-D colleague using the contact details below.</p>
+</td></tr>
+<tr><td style="padding:0 0 26px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;line-height:1.5;color:#1F2430">
+    <tr>
+      <td style="border-top:1px solid #002A62;border-bottom:1px solid #D5D9E0;padding:10px 12px 10px 0;color:#5B6270;width:24%;vertical-align:top">Supplier country</td>
+      <td style="border-top:1px solid #002A62;border-bottom:1px solid #D5D9E0;padding:10px 12px;width:38%;vertical-align:top">{{ contacts.BD.countries }}</td>
+      <td style="border-top:1px solid #002A62;border-bottom:1px solid #D5D9E0;padding:10px 0 10px 12px;width:38%;vertical-align:top">{{ contacts.CN.countries }}</td>
+    </tr>
+    <tr>
+      <td style="border-bottom:1px solid #002A62;padding:10px 12px 12px 0;color:#5B6270;vertical-align:top">PAC-D contact</td>
+      <td style="border-bottom:1px solid #002A62;padding:10px 12px 12px;vertical-align:top"><b style="color:#002A62">{{ contacts.BD.name }}</b><br>{{ contacts.BD.title }}<br><a href="mailto:{{ contacts.BD.email }}" style="color:#00658A">{{ contacts.BD.email }}</a></td>
+      <td style="border-bottom:1px solid #002A62;padding:10px 0 12px 12px;vertical-align:top"><b style="color:#002A62">{{ contacts.CN.name }}</b><br>{{ contacts.CN.title }}<br><a href="mailto:{{ contacts.CN.email }}" style="color:#00658A">{{ contacts.CN.email }}</a></td>
+    </tr>
+  </table>
+</td></tr>
+<tr><td style="padding:0 0 30px;font-size:13px;line-height:1.6;color:#3D4350;text-align:justify">
+  <b style="color:#1F2430">Note:</b> Standard processing time for each line submission is two (02) working days after submission.<br>
+  <b style="color:#1F2430">Workday:</b> Monday to Friday (09.00 am to 05.00 pm; GMT+6) for all origins except the government holidays.
+</td></tr>
+<tr><td style="border-top:1px solid #D5D9E0;padding:14px 0 0;font-size:11px;line-height:1.6;color:#6B7280">PAC-D, on behalf of Primark's Transit Packaging Optimization Program &middot; <a href="mailto:primark@pac-d.com" style="color:#6B7280">primark@pac-d.com</a></td></tr>
+</table>
+</td></tr></table>
+</body></html>
