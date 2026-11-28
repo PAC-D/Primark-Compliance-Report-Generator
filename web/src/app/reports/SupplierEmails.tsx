@@ -49,6 +49,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
     : toSend.length + skipped.length + already.length === 0 ? `No ${region} suppliers with lines in ${label}`
     : n > 0 ? null
     : skipped.length > 0 && already.length === 0 ? "None of them has an email address"
+    : skipped.length > 0 ? "The rest were already sent or have no email address"
     : "All of them were already sent";
 
   const post = async (path: string, body: FormData) => {

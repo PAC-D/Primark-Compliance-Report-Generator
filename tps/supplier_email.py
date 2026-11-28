@@ -43,7 +43,13 @@ def plan_recipients(report_month: date, region: str) -> dict:
     done = email_statuses(report_month)
     plan = {"to_send": [], "skipped": [], "already_sent": []}
     for supplier, m, countries in get_supplier_countries_by_month():
-        if m != month or report_region(countries) != f"{region}_Region":
+        if m != month:
+            continue
+        if not countries:  # report_region would call it BD; list it once, there
+            if region == "BD":
+                plan["skipped"].append({"supplier": supplier, "reason": "No origin country in the data"})
+            continue
+        if report_region(countries) != f"{region}_Region":
             continue
         emails = split_emails(emails_map.get(supplier.strip().lower()))
         if supplier in done:

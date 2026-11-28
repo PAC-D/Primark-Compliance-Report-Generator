@@ -129,7 +129,7 @@ export function JobStatus({ onFinish, onUpdate }: {
       <div className="grid gap-2.5 empty:hidden" aria-live="polite">
         {job.state === "failed" && <p className="text-danger">{job.error || "The job failed."}</p>}
         {job.state === "cancelled" && <p className="text-ink2">Cancelled.</p>}
-        {job.state === "done" && job.result && (
+        {(job.state === "done" || job.state === "cancelled") && job.result && (
           <>
             <p>{job.result.summary}</p>
             {job.result.details.length > 0 && (

@@ -350,6 +350,35 @@ class TestSupplierEmails:
             self._run()
         assert "sent but not logged: Alpha October 2026" in caplog.text
 
+    def test_sent_but_not_logged_fails_the_job_naming_the_supplier(self, env):
+        env.log.side_effect = RuntimeError("db locked")
+        with pytest.raises(RuntimeError, match=r"Alpha was emailed but could not be recorded \(db locked\)\. Check Sent Items"):
+            self._run()
+
+    def test_unknown_but_not_logged_fails_the_job_naming_the_supplier(self, env):
+        env.send.side_effect = actions.mailer.SendUnknown("timed out")
+        env.log.side_effect = RuntimeError("db locked")
+        with pytest.raises(RuntimeError, match=r"Alpha may have been emailed but could not be recorded \(db locked\)"):
+            self._run()
+
+    def test_resend_never_sends_already_sent_without_addresses(self, env):
+        env.plan["already_sent"].append({"supplier": "Nomail", "emails": [], "status": "sent", "sent_at": "x"})
+        result = self._run(resend=True)
+        assert [c.args[0]["message"]["subject"] for c in env.send.call_args_list] == [
+            actions.email_subject(s, self.M) for s in ("Alpha", "Beta", "Done")]
+        assert result.summary == "Sent 3, failed 0, skipped 2"
+        assert "Skipped Nomail: No email address on the Suppliers page" in result.details
+
+    def test_send_order_is_case_insensitive(self, env):
+        env.plan["to_send"] = [{"supplier": "beta", "emails": ["b@x.com"]}, {"supplier": "Zed", "emails": ["z@x.com"]}]
+        self._run()
+        assert [c.args[1] for c in env.log.call_args_list] == ["beta", "Zed"]
+
+    def test_progress_reaches_the_end(self, env):
+        seen = []
+        self._run(progress=lambda i, n, m: seen.append((i, n, m)))
+        assert seen[-1] == (2, 2, "Done")
+
     def test_log_failure_does_not_hide_auth_error(self, env):
         env.send.side_effect = actions.mailer.AuthError(401)
         env.log.side_effect = RuntimeError("db locked")

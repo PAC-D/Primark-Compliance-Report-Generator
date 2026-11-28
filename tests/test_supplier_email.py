@@ -60,3 +60,17 @@ def test_cn_plan_takes_mixed_suppliers():
     p = plan(M, "CN")
     assert p["to_send"] == [{"supplier": "Mixed", "emails": ["m@x.com"]}]
     assert p["skipped"] == [] and p["already_sent"] == []
+
+
+def test_supplier_with_no_countries_is_skipped_under_bd_only():
+    rows = ROWS + [("Nowhere", "2026-10", [])]
+    for region in ("BD", "CN"):
+        with (
+            patch("tps.supplier_email.get_supplier_countries_by_month", return_value=rows),
+            patch("tps.supplier_email.get_supplier_emails_map", return_value={"nowhere": "n@x.com"}),
+            patch("tps.supplier_email.email_statuses", return_value={}),
+        ):
+            p = se.plan_recipients(M, region)
+        got = [s for s in p["skipped"] if s["supplier"] == "Nowhere"]
+        assert got == ([{"supplier": "Nowhere", "reason": "No origin country in the data"}] if region == "BD" else [])
+        assert all(s["supplier"] != "Nowhere" for s in p["to_send"])

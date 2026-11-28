@@ -334,12 +334,17 @@ def _close_browser_quietly() -> None:
         logger.warning("close_browser failed", exc_info=True)
 
 
-def _log_send(report_month, supplier, region, emails, status, outcome, error=None, reraise=True) -> None:
-    """log_email, but a DB failure names what happened so nobody sends this supplier again."""
+def _log_send(report_month, supplier, region, emails, status, outcome, error=None, reraise=True, lost=None) -> None:
+    """log_email, but a DB failure names what happened so nobody sends this supplier again.
+
+    `lost` ("was emailed"...) makes it a job-failing error the user sees."""
     try:
         log_email(report_month, supplier, region, emails, status, **({"error": error} if error else {}))
-    except Exception:
+    except Exception as e:
         logger.error(f"{outcome}: {supplier} {report_month:%B %Y}", exc_info=True)
+        if lost:
+            raise RuntimeError(f"{supplier} {lost} but could not be recorded ({e}). "
+                               "Check Sent Items before sending again.") from e
         if reraise:
             raise
 
@@ -354,14 +359,18 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
     """
     _check_region(region)
     plan = plan_recipients(report_month, region)
-    todo = plan["to_send"] + (plan["already_sent"] if resend else [])
-    todo.sort(key=lambda t: t["supplier"])
+    resendable = [s for s in plan["already_sent"] if s["emails"]] if resend else []
+    todo = plan["to_send"] + resendable
+    todo.sort(key=lambda t: t["supplier"].lower())
     details = [f"Skipped {s['supplier']}: {s['reason']}" for s in plan["skipped"]]
+    if resend:
+        details += [f"Skipped {s['supplier']}: No email address on the Suppliers page"
+                    for s in plan["already_sent"] if not s["emails"]]
     if not resend:
         details += [f"Already sent {s['supplier']}: not sent again" for s in plan["already_sent"]]
     sent = failed = unknown = 0
     pause_first = False  # a send was attempted, so pace the next one
-    skipped = len(plan["skipped"])
+    skipped = len(plan["skipped"]) + (len(plan["already_sent"]) - len(resendable) if resend else 0)
     n = len(todo)
     folder = Path(tempfile.mkdtemp())
     try:
@@ -391,7 +400,8 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
                           str(e), reraise=False)
                 raise
             except mailer.SendUnknown as e:
-                _log_send(report_month, supplier, region, emails, "unknown", "unknown send, not logged", str(e))
+                _log_send(report_month, supplier, region, emails, "unknown", "unknown send, not logged", str(e),
+                          lost="may have been emailed")
                 unknown += 1
                 details.append(f"Unknown {supplier}: {e}; check Sent Items before sending again")
             except Exception as e:
@@ -400,8 +410,9 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
                 failed += 1
                 details.append(f"Failed {supplier}: {e}")
             else:
-                _log_send(report_month, supplier, region, emails, "sent", "sent but not logged")
+                _log_send(report_month, supplier, region, emails, "sent", "sent but not logged", lost="was emailed")
                 sent += 1
+        progress(n, n, "Done")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         _close_browser_quietly()

@@ -160,6 +160,15 @@ def test_connect_timeout_on_send_is_mail_error_not_unknown():
     assert not isinstance(e.value, mailer.SendUnknown)
 
 
+@pytest.mark.parametrize("exc", [httpx.ReadError("reset"), httpx.RemoteProtocolError("eof"), httpx.WriteError("w")])
+def test_other_transport_errors_on_send_are_unknown(exc):
+    def boom():
+        raise exc
+
+    with pytest.raises(mailer.SendUnknown, match="may have been sent"):
+        run(graph([boom]))
+
+
 @pytest.mark.parametrize("reply", [
     httpx.Response(200, text="<html>proxy</html>"),
     httpx.Response(200, json={"expires_in": 3600}),

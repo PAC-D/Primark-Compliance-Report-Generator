@@ -130,10 +130,10 @@ def send_mail(message: dict) -> None:
             token = _get_token(client)
             try:
                 r = client.post(url, json=message, headers={"Authorization": f"Bearer {token}"})
-            except (httpx.ReadTimeout, httpx.WriteTimeout):  # request was (partly) sent
-                raise SendUnknown("Timed out waiting for Microsoft Graph; the email may have been sent") from None
-            except httpx.TransportError:
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):  # never sent
                 raise MailError("Could not reach Microsoft Graph") from None
+            except httpx.TransportError:  # anything else: the request may have gone out
+                raise SendUnknown("Lost contact with Microsoft Graph; the email may have been sent") from None
             if r.status_code == 202:
                 return
             if r.status_code == 401 and had_cache and not refreshed:
