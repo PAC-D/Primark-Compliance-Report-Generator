@@ -1,4 +1,5 @@
 from datetime import date
+from unittest.mock import patch
 from tps import supplier_email as se
 
 M = date(2026, 10, 1)
@@ -30,8 +31,6 @@ def test_logos_are_inline():
     assert all(a.content[:4] == b"\x89PNG" for a in logos)
 
 
-from unittest.mock import patch
-
 ROWS = [("Alpha Ltd", "2026-10", ["Bangladesh"]), ("beta co ", "2026-10", ["India", "Sri Lanka"]),
         ("Mixed", "2026-10", ["Bangladesh", "China"]), ("Gamma", "2026-10", ["Pakistan"]),
         ("Old", "2026-09", ["Bangladesh"]), ("Done", "2026-10", ["Turkey"])]
@@ -40,7 +39,11 @@ SENT = {"Done": {"status": "sent", "sent_at": "2026-11-02T09:00:00+00:00", "reci
 
 
 def plan(month, region):
-    with patch("tps.supplier_email.get_supplier_countries_by_month", return_value=ROWS),          patch("tps.supplier_email.get_supplier_emails_map", return_value=EMAILS),          patch("tps.supplier_email.email_statuses", return_value=SENT):
+    with (
+        patch("tps.supplier_email.get_supplier_countries_by_month", return_value=ROWS),
+        patch("tps.supplier_email.get_supplier_emails_map", return_value=EMAILS),
+        patch("tps.supplier_email.email_statuses", return_value=SENT),
+    ):
         return se.plan_recipients(month, region)
 
 

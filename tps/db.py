@@ -127,7 +127,7 @@ def ensure_email_log() -> None:
                 recipients TEXT NOT NULL,
                 status TEXT NOT NULL,
                 error TEXT,
-                sent_at TIMESTAMPTZ DEFAULT now()
+                sent_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """))
         conn.execute(text("CREATE INDEX IF NOT EXISTS supplier_email_log_month_supplier_idx "
@@ -166,7 +166,9 @@ def email_summary(report_month: date) -> dict[str, dict]:
         """), {"m": report_month}).fetchall()
     out: dict[str, dict] = {}
     for r in rows:
-        d = out.setdefault(r.region, {"last_sent": r.sent_at.isoformat(), "sent": 0, "failed": 0, "unknown": 0})
+        d = out.setdefault(r.region, {"last_sent": r.sent_at, "sent": 0, "failed": 0, "unknown": 0})
         d[r.status] += 1
-        d["last_sent"] = max(d["last_sent"], r.sent_at.isoformat())
+        d["last_sent"] = max(d["last_sent"], r.sent_at)
+    for d in out.values():
+        d["last_sent"] = d["last_sent"].isoformat()
     return out
