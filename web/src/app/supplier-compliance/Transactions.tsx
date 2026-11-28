@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SkeletonRows } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -83,6 +84,7 @@ export function Transactions({ supplier, month }: { supplier: string; month: str
             </TableRow>
           </TableHeader>
           <TableBody>
+            {!data && !problem && <SkeletonRows rows={8} cols={COLUMNS.length + 1} />}
             {data?.rows.length === 0 && (
               <TableRow><TableCell colSpan={COLUMNS.length + 1} className="py-7 text-center text-ink2">No lines match.</TableCell></TableRow>
             )}

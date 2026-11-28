@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { startJob } from "@/components/JobStatus";
+import { SkeletonRows } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -170,10 +171,11 @@ export function AllSuppliers({ month, f, go, jobRunning, onJobProblem }: {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.length === 0 && (
+            {!data && !problem && <SkeletonRows rows={10} cols={11} />}
+            {shown.length === 0 && (data || problem) && (
               <TableRow>
                 <TableCell colSpan={11} className="py-7 text-center text-ink2">
-                  {data ? "No lines match these filters." : problem ? "The figures could not be loaded." : "Loading"}
+                  {data ? "No lines match these filters." : "The figures could not be loaded."}
                 </TableCell>
               </TableRow>
             )}

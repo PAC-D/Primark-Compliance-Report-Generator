@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { JobStatus, startJob, type Job } from "@/components/JobStatus";
 import { MonthPicker } from "@/components/MonthPicker";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiGet, outputUrl } from "@/lib/api";
 import { useDownload } from "@/lib/download";
@@ -134,7 +135,8 @@ function ReportsPage() {
                   <TableRow key={r.kind}>
                     <TableCell>{r.label}</TableCell>
                     <TableCell>
-                      {!status ? <span className="text-ink2">{loading ? "Loading" : "Unknown"}</span>
+                      {!status ? (problem ? <span className="text-ink2">Unknown</span>
+                          : <><span className="sr-only">Loading</span><Skeleton aria-hidden="true" className="h-4 w-56 max-w-full" /></>)
                         : !it ? <span className="text-ink2">Not generated</span>
                         : <>Generated {stamp(it.updated)}{r.unit && <span className="text-ink2"> · {int(it.count)} {r.unit}</span>}</>}
                     </TableCell>

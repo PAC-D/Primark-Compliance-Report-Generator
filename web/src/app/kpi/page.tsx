@@ -8,6 +8,7 @@ import { StackedBarChartCard } from "@/components/charts/StackedBarChartCard";
 import { JobStatus, startJob, type Job } from "@/components/JobStatus";
 import { MonthPicker } from "@/components/MonthPicker";
 import { Num, NumberFlowGroup } from "@/components/Num";
+import { ChartSkeleton, Loading, SkeletonRows, StatSkeletons } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -173,7 +174,8 @@ function Kpi() {
 
   const [now, prev, last] = d?.table_months ?? ["", "", ""];
   const R = "text-right";
-  const none = d ? "No lines match these filters." : problem ? "The figures could not be loaded." : "Loading";
+  const none = d ? "No lines match these filters." : "The figures could not be loaded.";
+  const first = !d && !problem; // the first load: skeletons; later loads keep the figures, dimmed
 
   return (
     <section ref={scope} className="flex flex-col gap-3.5">
@@ -215,7 +217,16 @@ function Kpi() {
 
       {/* the old figures stay, dimmed, while new filters load; then the numbers roll */}
       <div aria-busy={loading} className={cn("flex flex-col gap-3.5 transition-opacity duration-200", loading && d && "opacity-50")}>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3.5">
+        {first && (
+          <>
+            <StatSkeletons count={5} />
+            <Loading className="grid gap-3.5 lg:grid-cols-2">
+              <ChartSkeleton />
+              <div className="flex flex-col gap-3.5"><ChartSkeleton /><ChartSkeleton /></div>
+            </Loading>
+          </>
+        )}
+        {!first && <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3.5">
           <NumberFlowGroup>
             <Stat label="Reflected lines" caption={c && <Change value={c.lines_change_pct} percent prev={prevName} />}>
               {c ? <Num value={c.lines} /> : "–"}
@@ -237,7 +248,7 @@ function Kpi() {
           <Stat label="CN lines per working day" caption={c && `${c.cn.working_days} working days, Monday to Friday`}>
             {c ? <Num value={c.cn.avg} format={{ maximumFractionDigits: 0 }} /> : "–"}
           </Stat>
-        </div>
+        </div>}
 
         {d && (empty ? <p className="text-ink2">No lines match these filters.</p> : (
           <div data-arrive className="grid gap-3.5 lg:grid-cols-2">
@@ -264,7 +275,8 @@ function Kpi() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(d?.countries.length ?? 0) === 0 && (
+                  {first && <SkeletonRows rows={8} cols={6} />}
+                  {!first && (d?.countries.length ?? 0) === 0 && (
                     <TableRow><TableCell colSpan={6} className="py-7 text-center text-ink2">{none}</TableCell></TableRow>
                   )}
                   {d?.countries.map((r) => (
@@ -291,7 +303,8 @@ function Kpi() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(d?.approvers.length ?? 0) === 0 && (
+                  {first && <SkeletonRows rows={8} cols={4} />}
+                  {!first && (d?.approvers.length ?? 0) === 0 && (
                     <TableRow><TableCell colSpan={4} className="py-7 text-center text-ink2">{none}</TableCell></TableRow>
                   )}
                   {d?.approvers.map((r) => (

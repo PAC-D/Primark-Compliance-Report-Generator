@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { JobStatus, startJob, type Job } from "@/components/JobStatus";
+import { SkeletonRows } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -157,9 +158,10 @@ export default function Page() {
           <Table>
             <TableHeader><TableRow><TableHead>Supplier</TableHead><TableHead>Region</TableHead><TableHead>Emails</TableHead></TableRow></TableHeader>
             <TableBody>
-              {rows.length === 0 && (
+              {!all && !problem && <SkeletonRows rows={10} cols={3} />}
+              {rows.length === 0 && (all || problem) && (
                 <TableRow><TableCell colSpan={3} className="py-7 text-center text-ink2">
-                  {all ? "No suppliers match these filters." : problem ? "The suppliers could not be loaded." : "Loading"}
+                  {all ? "No suppliers match these filters." : "The suppliers could not be loaded."}
                 </TableCell></TableRow>
               )}
               {rows.map((s) => (

@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MonthPicker } from "@/components/MonthPicker";
+import { ChartSkeleton, Loading, SectionSkeleton, StatSkeletons } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, fileUrl } from "@/lib/api";
 import { useDownload } from "@/lib/download";
 import { useArrival } from "@/lib/motion";
@@ -56,6 +58,7 @@ function SupplierCompliancePage() {
         <div className="max-w-2xl"><Search month={month} onPick={(s) => go(s)} /></div>
       </Card>
       {problem && <p className="text-danger" role="alert">{problem}</p>}
+      {!month && !problem && <Loading><SectionSkeleton rows={8} /></Loading>}
       {month && (supplier
         ? <SupplierView key={supplier} supplier={supplier} month={month} />
         : <FollowUpLinks month={month} />)}
@@ -88,7 +91,7 @@ function SupplierView({ supplier, month }: { supplier: string; month: string }) 
   }, [supplier, month]);
 
   if (problem) return <p className="text-danger" role="alert">{problem}</p>;
-  if (!loaded) return <p className="text-ink2">Loading {supplier}…</p>;
+  if (!loaded) return <ReportSkeleton />;
   const m = loaded.month;
   const file = `${supplier.replace(/[<>:"/\\|?*]/g, "_")}_${monthName(m).replace(" ", "_")}`; // Windows-safe fallback name
 
@@ -128,12 +131,13 @@ function FollowUpLinks({ month }: { month: string }) {
   }, [month]);
 
   if (problem) return <p className="text-danger" role="alert">{problem}</p>;
+  if (!loaded) return <Loading><SectionSkeleton rows={8} /></Loading>;
   return (
-    <div ref={scope} className={cn("transition-opacity duration-200", loaded?.month !== month && "opacity-50")}>
-      <Section title="Follow-up required" caption={loaded ? `Below 40% this month and on the 3-month average · ${monthName(loaded.month)} · pick one to open its report` : "Loading"}>
-        {loaded && loaded.rows.length === 0 && <p className="px-4.5 text-ink2">No supplier needs follow-up this month.</p>}
+    <div ref={scope} className={cn("transition-opacity duration-200", loaded.month !== month && "opacity-50")}>
+      <Section title="Follow-up required" caption={`Below 40% this month and on the 3-month average · ${monthName(loaded.month)} · pick one to open its report`}>
+        {loaded.rows.length === 0 && <p className="px-4.5 text-ink2">No supplier needs follow-up this month.</p>}
         <ul className="border-t border-line">
-          {loaded?.rows.map((s) => (
+          {loaded.rows.map((s) => (
             <li key={s.supplier} className="border-b border-line2 last:border-b-0">
               <Link href={supplierPath(s.supplier, loaded.month)}
                 className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-4.5 py-2.5 hover:bg-surface2">
@@ -146,6 +150,19 @@ function FollowUpLinks({ month }: { month: string }) {
         </ul>
       </Section>
     </div>
+  );
+}
+
+/** The supplier report's shape while it loads: buttons, hero, three cards, three charts, then the transactions. */
+function ReportSkeleton() {
+  return (
+    <Loading className="flex flex-col gap-3.5">
+      <div className="flex justify-end gap-2.5"><Skeleton className="h-8 w-28" /><Skeleton className="h-8 w-28" /></div>
+      <Skeleton className="h-[118px] rounded-2xl" />
+      <StatSkeletons count={3} />
+      <div className="grid gap-3.5 lg:grid-cols-3"><ChartSkeleton /><ChartSkeleton /><ChartSkeleton /></div>
+      <SectionSkeleton rows={8} />
+    </Loading>
   );
 }
 

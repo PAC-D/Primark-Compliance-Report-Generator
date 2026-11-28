@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { JobStatus, startJob, type Job } from "@/components/JobStatus";
 import { MonthPicker } from "@/components/MonthPicker";
+import { ChartSkeleton, Loading, SectionSkeleton, StatSkeletons } from "@/components/Skeletons";
 import { Button } from "@/components/ui/button";
 import { apiGet, outputUrl } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
@@ -113,6 +114,15 @@ function DashboardPage() {
           <Yearly d={loaded.d} month={loaded.month} />
         </div>
       )}
+      {/* first load: the sections' shapes; a problem replaces them with its message above */}
+      {!loaded && !problem && (
+        <>
+          <StatSkeletons count={6} />
+          <Loading className="grid gap-3.5 lg:grid-cols-2"><ChartSkeleton /><ChartSkeleton /></Loading>
+          {[5, 6, 6, 8].map((rows, i) => <Loading key={i}><SectionSkeleton rows={rows} /></Loading>)}
+        </>
+      )}
+      {!month && !problem && <Loading><SectionSkeleton rows={10} /></Loading>}
       {month && <AllSuppliers month={month} f={f} go={go} jobRunning={jobRunning} onJobProblem={setJobProblem} />}
     </section>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner";
 import { JobStatus, startJob, type Job } from "@/components/JobStatus";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import { Section } from "../dashboard/parts";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function Page() {
-  const [lines, setLines] = useState<string[]>([]);
+  const [lines, setLines] = useState<string[] | null>(null); // null until the first load
   const [logProblem, setLogProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const startingNow = useRef(false);
@@ -103,7 +104,12 @@ export default function Page() {
       <Section title="Recent log" action={<Button variant="secondary" onClick={loadLog}>Refresh</Button>}>
         <div className="px-4.5">
           {logProblem && <p className="text-danger" role="alert">{logProblem}</p>}
-          {lines.length === 0 ? <p className="text-ink2">Nothing logged yet.</p> : (
+          {lines == null ? (!logProblem && (
+            <div aria-busy="true" className="flex flex-col gap-2">
+              <span className="sr-only">Loading</span>
+              {[92, 78, 85, 64, 88, 72].map((w, i) => <Skeleton key={i} aria-hidden="true" className="h-3" style={{ width: `${w}%` }} />)}
+            </div>
+          )) : lines.length === 0 ? <p className="text-ink2">Nothing logged yet.</p> : (
             <pre className="max-h-80 overflow-auto text-xs whitespace-pre-wrap text-ink2" tabIndex={0} aria-label="Recent log">{lines.join("\n")}</pre>
           )}
         </div>
