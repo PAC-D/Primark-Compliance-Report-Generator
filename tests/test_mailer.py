@@ -19,9 +19,9 @@ def env(monkeypatch):
     monkeypatch.setattr(mailer, "_token", None)
 
 
-def run(handler, sleeps=None):
+def run(handler, sleeps=None, seen=None):
     """Call send_mail with a mocked transport; returns the recorded requests."""
-    seen = []
+    seen = [] if seen is None else seen
 
     def wrapped(request):
         seen.append(request)
@@ -101,8 +101,11 @@ def test_403_raises_auth_error_with_admin_message():
 
 
 def test_repeated_401_raises_auth_error():
+    run(graph([httpx.Response(202)]))  # primes the cache
+    seen = []
     with pytest.raises(mailer.AuthError, match="Graph 401"):
-        run(graph([httpx.Response(401), httpx.Response(401)]))
+        run(graph([httpx.Response(401), httpx.Response(401)], first_token=2), seen=seen)
+    assert [r.url.path.endswith("token") for r in seen] == [False, True, False]
 
 
 def test_token_refused_raises_auth_error():
@@ -146,3 +149,22 @@ def test_timeout_on_token_is_mail_error_not_unknown():
     with pytest.raises(mailer.MailError, match="Could not reach Microsoft sign-in") as e:
         run(handler)
     assert not isinstance(e.value, mailer.SendUnknown)
+
+
+def test_connect_timeout_on_send_is_mail_error_not_unknown():
+    def boom():
+        raise httpx.ConnectTimeout("never connected")
+
+    with pytest.raises(mailer.MailError, match="Could not reach Microsoft Graph") as e:
+        run(graph([boom]))
+    assert not isinstance(e.value, mailer.SendUnknown)
+
+
+@pytest.mark.parametrize("reply", [
+    httpx.Response(200, text="<html>proxy</html>"),
+    httpx.Response(200, json={"expires_in": 3600}),
+])
+def test_odd_token_reply_is_mail_error(reply):
+    with pytest.raises(mailer.MailError, match="Unexpected reply from Microsoft sign-in") as e:
+        run(lambda r: reply)
+    assert "proxy" not in str(e.value)

@@ -103,8 +103,11 @@ def _get_token(client: httpx.Client) -> str:
         raise AuthError(r.status_code)
     if r.status_code != 200:
         raise MailError(f"Microsoft sign-in failed (HTTP {r.status_code})")
-    body = r.json()
-    _token = (body["access_token"], time.time() + int(body.get("expires_in", 3600)))
+    try:
+        body = r.json()
+        _token = (body["access_token"], time.time() + int(body.get("expires_in", 3600)))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise MailError("Unexpected reply from Microsoft sign-in") from None
     return _token[0]
 
 
@@ -127,7 +130,7 @@ def send_mail(message: dict) -> None:
             token = _get_token(client)
             try:
                 r = client.post(url, json=message, headers={"Authorization": f"Bearer {token}"})
-            except httpx.TimeoutException:
+            except (httpx.ReadTimeout, httpx.WriteTimeout):  # request was (partly) sent
                 raise SendUnknown("Timed out waiting for Microsoft Graph; the email may have been sent") from None
             except httpx.TransportError:
                 raise MailError("Could not reach Microsoft Graph") from None
