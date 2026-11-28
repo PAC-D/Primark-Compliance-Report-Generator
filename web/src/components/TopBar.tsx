@@ -54,6 +54,8 @@ function Nav({ month }: { month: string }) {
           {t.label}
         </Link>
       ))}
+      {/* the sister app, styled as a tab but never active; a plain link, same window */}
+      <a href="https://cartonconnect.pac-d.com">Carton Connect</a>
     </nav>
   );
 }
