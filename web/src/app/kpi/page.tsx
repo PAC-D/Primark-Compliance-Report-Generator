@@ -194,7 +194,9 @@ function Kpi() {
         </div>
       </div>
 
-      <div data-arrive className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] items-end gap-x-3.5 gap-y-3">
+      {/* as Carton Connect's filters: Month a fixed column (the picker's own width), Country and Approved by share the
+          rest, Clear at the end; stacked on a phone. minmax(0,…) so a long name can never widen the page. */}
+      <div data-arrive className="grid grid-cols-1 items-end gap-x-3.5 gap-y-3 sm:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)_auto]">
         <label className="block min-w-0">
           <span className="mb-1.5 block text-xs font-medium text-ink2">Month</span>
           <MonthPicker latest={latest} value={month} onChange={(v) => go({ ...f, month: v })} />

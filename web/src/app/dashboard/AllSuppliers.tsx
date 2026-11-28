@@ -129,7 +129,7 @@ export function AllSuppliers({ month, f, go, jobRunning, onJobProblem }: {
         </Tabs>
         {/* keyed by the URL's filters, so Clear and back/forward reset what the fields show */}
         <form key={[f.region, f.country, f.supplier, f.factory].join("|")} onSubmit={submit}
-          className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] items-end gap-x-3.5 gap-y-3">
+          className="grid grid-cols-1 items-end gap-x-3.5 gap-y-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
           <Labelled label="Region">
             <Select name="region" defaultValue={f.region || ANY}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
