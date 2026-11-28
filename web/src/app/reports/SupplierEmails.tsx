@@ -44,7 +44,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
   const toSend = preview?.to_send ?? [];
   const already = preview?.already_sent ?? [];
   const skipped = preview?.skipped ?? [];
-  const n = toSend.length + (again ? already.length : 0);
+  const n = toSend.length + (again ? already.filter((s) => s.emails.length > 0).length : 0); // the server skips those with no email
   const why = !preview ? null
     : toSend.length + skipped.length + already.length === 0 ? `No ${region} suppliers with lines in ${label}`
     : n > 0 ? null

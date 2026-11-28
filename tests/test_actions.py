@@ -406,6 +406,17 @@ class TestSupplierEmails:
         assert exc.value.result.summary == "Sent 1 of 2 (cancelled)"
         assert env.send.call_count == 1
 
+    def test_cancel_after_the_last_send_keeps_the_full_result(self, env):
+        from tps.jobs import Cancelled
+
+        def progress(i, n, msg):
+            if i == n:  # Cancel clicked while the last supplier was being sent
+                raise Cancelled
+
+        result = self._run(progress=progress)
+        assert result.summary.startswith("Sent 2, failed 0")
+        assert env.send.call_count == 2
+
     def test_not_configured_refuses(self, env):
         with patch("tps.actions.mailer.configured", return_value=False):
             with pytest.raises(RuntimeError, match="Email sending isn't set up yet."):

@@ -412,7 +412,10 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
             else:
                 _log_send(report_month, supplier, region, emails, "sent", "sent but not logged", lost="was emailed")
                 sent += 1
-        progress(n, n, "Done")
+        try:
+            progress(n, n, "Done")
+        except Cancelled:
+            pass  # every supplier was already handled; a late Cancel must not hide the result
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         _close_browser_quietly()
