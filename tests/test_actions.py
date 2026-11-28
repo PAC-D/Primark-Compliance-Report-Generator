@@ -126,7 +126,11 @@ class TestSupplierReports:
         assert pdf.call_count < len(suppliers)
 
     def test_only_the_given_suppliers_are_rendered(self, temp_output):
-        with patch("tps.actions.get_suppliers_for_month", return_value=["ACME", "BOLT"]) as all_,              patch("tps.actions.get_supplier_kpis", return_value={"origin_country": "India"}),              patch("tps.actions.render_report", return_value="<p>") as render,              patch("tps.actions.html_to_pdf", side_effect=lambda html, path, **kw: Path(path).write_bytes(b"%PDF")),              patch("tps.actions.close_browser"):
+        with patch("tps.actions.get_suppliers_for_month", return_value=["ACME", "BOLT"]) as all_, \
+             patch("tps.actions.get_supplier_kpis", return_value={"origin_country": "India"}), \
+             patch("tps.actions.render_report", return_value="<p>") as render, \
+             patch("tps.actions.html_to_pdf", side_effect=lambda html, path, **kw: Path(path).write_bytes(b"%PDF")), \
+             patch("tps.actions.close_browser"):
             result = actions.generate_supplier_reports(date(2026, 7, 1), ["BOLT"])
         all_.assert_not_called()
         assert [c.args[0] for c in render.call_args_list] == ["BOLT"]
@@ -261,7 +265,8 @@ class TestSupplierEmails:
              patch("tps.actions.mailer.send_mail") as send, \
              patch("tps.actions.log_email") as log, \
              patch("tps.actions.email_statuses", return_value={}) as statuses, \
-             patch("tps.actions._pause") as pause,              patch("tps.actions.logo_attachments", return_value=[
+             patch("tps.actions._pause") as pause, \
+             patch("tps.actions.logo_attachments", return_value=[
                  actions.mailer.Attachment("pacd-logo.png", "image/png", b"l1", "pacd-logo"),
                  actions.mailer.Attachment("primark-logo.png", "image/png", b"l2", "primark-logo")]), \
              patch("tps.actions.close_browser") as close:
@@ -285,6 +290,7 @@ class TestSupplierEmails:
         assert [c.args for c in env.log.call_args_list] == [
             (self.M, "Alpha", "BD", ["a1@x.com", "a2@x.com"], "sent"),
             (self.M, "Beta", "BD", ["b@x.com"], "sent")]
+        assert env.pause.call_args == ((2.5,),)
         assert env.pause.call_count == 1
 
     def test_already_sent_is_excluded_unless_resend(self, env):
@@ -336,6 +342,19 @@ class TestSupplierEmails:
         result = self._run()
         assert env.log.call_args_list[0].args[4] == "unknown"
         assert any(d.startswith("Unknown Alpha") and "Sent Items" in d for d in result.details)
+        assert result.summary == "Sent 1, failed 0, skipped 1, unknown 1"
+
+    def test_sent_but_not_logged_is_reported_in_the_log(self, env, caplog):
+        env.log.side_effect = RuntimeError("db locked")
+        with pytest.raises(RuntimeError, match="db locked"):
+            self._run()
+        assert "sent but not logged: Alpha October 2026" in caplog.text
+
+    def test_log_failure_does_not_hide_auth_error(self, env):
+        env.send.side_effect = actions.mailer.AuthError(401)
+        env.log.side_effect = RuntimeError("db locked")
+        with pytest.raises(actions.mailer.AuthError):
+            self._run()
 
     def test_auth_error_stops_the_job(self, env):
         env.send.side_effect = actions.mailer.AuthError(401)

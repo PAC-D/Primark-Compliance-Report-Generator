@@ -327,6 +327,23 @@ def _supplier_message(supplier: str, report_month: date, to: list[str], folder: 
                                 render_email(supplier, report_month), attachments)
 
 
+def _close_browser_quietly() -> None:
+    try:
+        close_browser()
+    except Exception:
+        logger.warning("close_browser failed", exc_info=True)
+
+
+def _log_send(report_month, supplier, region, emails, status, outcome, error=None, reraise=True) -> None:
+    """log_email, but a DB failure names what happened so nobody sends this supplier again."""
+    try:
+        log_email(report_month, supplier, region, emails, status, **({"error": error} if error else {}))
+    except Exception:
+        logger.error(f"{outcome}: {supplier} {report_month:%B %Y}", exc_info=True)
+        if reraise:
+            raise
+
+
 def send_supplier_emails(report_month: date, region: str, resend: bool = False,
                          progress=_no_progress) -> Result:
     """Email each supplier in the region its own PDF and workbook, one at a time.
@@ -342,7 +359,7 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
     details = [f"Skipped {s['supplier']}: {s['reason']}" for s in plan["skipped"]]
     if not resend:
         details += [f"Already sent {s['supplier']}: not sent again" for s in plan["already_sent"]]
-    sent = failed = 0
+    sent = failed = unknown = 0
     pause_first = False  # a send was attempted, so pace the next one
     skipped = len(plan["skipped"])
     n = len(todo)
@@ -370,23 +387,26 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
                 pause_first = True
                 mailer.send_mail(message)
             except mailer.AuthError as e:
-                log_email(report_month, supplier, region, emails, "failed", error=str(e))
+                _log_send(report_month, supplier, region, emails, "failed", "failed (auth), not logged",
+                          str(e), reraise=False)
                 raise
             except mailer.SendUnknown as e:
-                log_email(report_month, supplier, region, emails, "unknown", error=str(e))
+                _log_send(report_month, supplier, region, emails, "unknown", "unknown send, not logged", str(e))
+                unknown += 1
                 details.append(f"Unknown {supplier}: {e}; check Sent Items before sending again")
             except Exception as e:
                 logger.exception(f"Email to {supplier} failed")
-                log_email(report_month, supplier, region, emails, "failed", error=str(e))
+                _log_send(report_month, supplier, region, emails, "failed", "failed, not logged", str(e))
                 failed += 1
                 details.append(f"Failed {supplier}: {e}")
             else:
-                log_email(report_month, supplier, region, emails, "sent")
+                _log_send(report_month, supplier, region, emails, "sent", "sent but not logged")
                 sent += 1
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-        close_browser()
-    return Result(f"Sent {sent}, failed {failed}, skipped {skipped}", details=details)
+        _close_browser_quietly()
+    extra = f", unknown {unknown}" if unknown else ""
+    return Result(f"Sent {sent}, failed {failed}, skipped {skipped}{extra}", details=details)
 
 
 def send_test_email(report_month: date, region: str, to: str, progress=_no_progress) -> Result:
@@ -409,5 +429,5 @@ def send_test_email(report_month: date, region: str, to: str, progress=_no_progr
         mailer.send_mail(message)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-        close_browser()
+        _close_browser_quietly()
     return Result(f"Test email for {supplier} sent to {to}")
