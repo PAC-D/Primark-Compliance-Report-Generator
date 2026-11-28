@@ -19,6 +19,10 @@ export const meterBars = (rate: number): number => Math.min(5, Math.max(0, Math.
 
 export const int = (v: number): string => v.toLocaleString("en-GB");
 
+export const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+export const stamp = (iso: string): string =>
+  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
 /** The sign shown before a signed number: "+", U+2212 "−" (not a hyphen) or nothing for zero. Decided after rounding
  *  to `digits` places (the format's maximumFractionDigits, default 3), so -0.04 at 1 decimal has no sign. */
 export const signOf = (v: number, digits = 3): string => {

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
-import { int } from "@/lib/format";
+import { int, message, stamp } from "@/lib/format";
 import { monthName } from "@/lib/query";
 import { Section } from "../dashboard/parts";
 
@@ -25,9 +25,7 @@ type Preview = {
 
 const REGIONS: Region[] = ["BD", "CN"];
 const NOT_SET_UP = "Email sending isn't set up yet.";
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const stamp = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const plural = (n: number, word: string) => `${int(n)} ${word}${n === 1 ? "" : "s"}`;
 
 function SendDialog({ month, region, busy, onClose }: { month: string; region: Region; busy: boolean; onClose: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -80,7 +78,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Send to {preview ? int(n) : ""} {region} suppliers for {label}?</DialogTitle>
+          <DialogTitle>Send to {preview ? plural(n, `${region} supplier`) : `${region} suppliers`} for {label}?</DialogTitle>
           <DialogDescription>Each supplier gets its own PDF and Excel attached.</DialogDescription>
         </DialogHeader>
         {problem && <p className="text-danger" role="alert">{problem}</p>}
@@ -91,7 +89,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
           </div>
         )}
         {preview && (
-          <div className="flex max-h-[40vh] flex-col gap-3 overflow-auto text-sm" tabIndex={0} aria-label="Suppliers">
+          <div role="region" className="flex max-h-[40vh] flex-col gap-3 overflow-auto text-sm" tabIndex={0} aria-label="Suppliers">
             {toSend.length > 0 && (
               <div className="flex flex-col gap-1">
                 <h3 className={heading}>To send</h3>
@@ -129,7 +127,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={send} disabled={!preview || n === 0 || busy || working}>Send to {int(n)} suppliers</Button>
+          <Button onClick={send} disabled={!preview || n === 0 || busy || working}>Send to {plural(n, "supplier")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -144,6 +142,7 @@ export function SupplierEmails({ month, busy, tick }: { month: string; busy: boo
   useEffect(() => {
     if (!month) return;
     let live = true;
+    setStatus(null); // never act on the previous month's data while this one loads
     apiGet<EmailStatus>("/email/status", { month }).then(
       (s) => { if (live) { setStatus(s); setProblem(null); } },
       (e) => { if (live) { setStatus(null); setProblem(message(e)); } },
@@ -187,7 +186,7 @@ export function SupplierEmails({ month, busy, tick }: { month: string; busy: boo
           </Table>
         </div>
       </Section>
-      {open && <SendDialog month={month} region={open} busy={busy} onClose={() => setOpen(null)} />}
+      {open && <SendDialog key={`${month}-${open}`} month={month} region={open} busy={busy} onClose={() => setOpen(null)} />}
     </>
   );
 }

@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiGet, outputUrl } from "@/lib/api";
 import { useDownload } from "@/lib/download";
-import { int } from "@/lib/format";
+import { int, message, stamp } from "@/lib/format";
 import { useArrival } from "@/lib/motion";
 import { monthFrom, monthName, withMonth } from "@/lib/query";
 import { cn } from "@/lib/utils";
@@ -20,9 +20,6 @@ import { SupplierEmails } from "./SupplierEmails";
 type Item = { count: number; updated: string; folder?: string; file?: string } | null;
 type Status = { total_suppliers: number; total_factories: number; outputs: Record<string, Item> };
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const stamp = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const OUTPUTS = [
   { kind: "supplier-reports", label: "Supplier reports", unit: "PDFs" },
