@@ -56,7 +56,8 @@ class JobRunner:
             try:
                 job.result = fn(*args, progress=progress, **kwargs)
                 job.state = "done"
-            except Cancelled:
+            except Cancelled as c:
+                job.result = getattr(c, "result", None)
                 job.state = "cancelled"
             except PermissionError as e:
                 job.error = f"Can't write {e.filename or 'the file'} - is it open in another program?"

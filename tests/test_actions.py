@@ -238,3 +238,171 @@ def test_supplier_pdf_without_origin_country_goes_to_cn(temp_output):
          patch("tps.actions.html_to_pdf"):
         path = actions._supplier_pdf("ACME", date(2026, 7, 1), temp_output)
     assert path.parent.name == "CN_Region"
+
+
+class TestSupplierEmails:
+    M = date(2026, 10, 1)
+
+    @pytest.fixture
+    def env(self):
+        def fake_pdf(supplier, month, folder):
+            p = Path(folder) / f"{supplier}.pdf"
+            p.write_bytes(b"pdf-" + supplier.encode())
+            return p
+
+        plan = {"to_send": [{"supplier": "Alpha", "emails": ["a1@x.com", "a2@x.com"]},
+                            {"supplier": "Beta", "emails": ["b@x.com"]}],
+                "skipped": [{"supplier": "Gamma", "reason": "No email address on the Suppliers page"}],
+                "already_sent": [{"supplier": "Done", "emails": ["d@x.com"], "status": "sent", "sent_at": "x"}]}
+        with patch("tps.actions.mailer.configured", return_value=True), \
+             patch("tps.actions.plan_recipients", return_value=plan) as pr, \
+             patch("tps.actions._supplier_pdf", side_effect=fake_pdf) as pdf, \
+             patch("tps.actions.supplier_workbook", return_value=b"xlsx") as wb, \
+             patch("tps.actions.mailer.send_mail") as send, \
+             patch("tps.actions.log_email") as log, \
+             patch("tps.actions.email_statuses", return_value={}) as statuses, \
+             patch("tps.actions._pause") as pause,              patch("tps.actions.logo_attachments", return_value=[
+                 actions.mailer.Attachment("pacd-logo.png", "image/png", b"l1", "pacd-logo"),
+                 actions.mailer.Attachment("primark-logo.png", "image/png", b"l2", "primark-logo")]), \
+             patch("tps.actions.close_browser") as close:
+            yield MagicMock(plan=plan, pr=pr, pdf=pdf, fake_pdf=fake_pdf, wb=wb, send=send, log=log,
+                            statuses=statuses, pause=pause, close=close)
+
+    def _run(self, **kw):
+        return actions.send_supplier_emails(self.M, "BD", **kw)
+
+    def test_sends_each_supplier_with_its_own_files_and_logs(self, env):
+        import base64
+        result = self._run()
+        assert result.summary == "Sent 2, failed 0, skipped 1"
+        msgs = [c.args[0]["message"] for c in env.send.call_args_list]
+        logos = [a.name for a in actions.logo_attachments()]
+        for msg, s, to in zip(msgs, ["Alpha", "Beta"], [["a1@x.com", "a2@x.com"], ["b@x.com"]]):
+            assert [r["emailAddress"]["address"] for r in msg["toRecipients"]] == to
+            assert [a["name"] for a in msg["attachments"]] == [f"{s}_October_2026.pdf", f"{s}_October_2026.xlsx", *logos]
+            assert msg["subject"] == actions.email_subject(s, self.M)
+        assert base64.b64decode(msgs[1]["attachments"][0]["contentBytes"]) == b"pdf-Beta"
+        assert [c.args for c in env.log.call_args_list] == [
+            (self.M, "Alpha", "BD", ["a1@x.com", "a2@x.com"], "sent"),
+            (self.M, "Beta", "BD", ["b@x.com"], "sent")]
+        assert env.pause.call_count == 1
+
+    def test_already_sent_is_excluded_unless_resend(self, env):
+        self._run()
+        assert env.send.call_count == 2
+        env.send.reset_mock()
+        result = self._run(resend=True)
+        assert env.send.call_count == 3
+        assert result.summary == "Sent 3, failed 0, skipped 1"
+
+    def test_rechecks_log_right_before_each_send(self, env):
+        env.statuses.side_effect = [{}, {"Beta": {"status": "sent", "sent_at": "x", "recipients": []}}]
+        result = self._run()
+        assert env.send.call_count == 1
+        assert any("already sent" in d.lower() and "Beta" in d for d in result.details)
+        assert env.pause.call_count == 0
+
+    def test_bad_address_is_failed_and_job_continues(self, env):
+        env.send.side_effect = [actions.mailer.MailError("Invalid recipient"), None]
+        result = self._run()
+        assert result.summary == "Sent 1, failed 1, skipped 1"
+        assert "Failed Alpha: Invalid recipient" in result.details
+        assert [c.args[1] for c in env.log.call_args_list] == ["Alpha", "Beta"]
+        assert env.log.call_args_list[0].args[4] == "failed"
+        assert env.log.call_args_list[0].kwargs == {"error": "Invalid recipient"}
+
+    def test_pdf_failure_is_failed_and_job_continues(self, env):
+        def pdf(s, m, f):
+            if s == "Alpha":
+                raise RuntimeError("render died")
+            return env.fake_pdf(s, m, f)
+
+        env.pdf.side_effect = pdf
+        result = self._run()
+        assert "Failed Alpha: render died" in result.details
+        assert env.send.call_count == 1
+        assert [c.args[4] for c in env.log.call_args_list] == ["failed", "sent"]
+
+    def test_too_large_is_failed(self, env):
+        with patch("tps.actions.MAX_REQUEST_BYTES", 10):
+            result = self._run()
+        env.send.assert_not_called()
+        assert "Failed Alpha: attachments too large (0.0 MB)" in result.details
+        assert env.log.call_args_list[0].args[4] == "failed"
+        assert env.log.call_args_list[0].kwargs == {"error": "attachments too large (0.0 MB)"}
+
+    def test_timeout_logs_unknown(self, env):
+        env.send.side_effect = [actions.mailer.SendUnknown("timed out"), None]
+        result = self._run()
+        assert env.log.call_args_list[0].args[4] == "unknown"
+        assert any(d.startswith("Unknown Alpha") and "Sent Items" in d for d in result.details)
+
+    def test_auth_error_stops_the_job(self, env):
+        env.send.side_effect = actions.mailer.AuthError(401)
+        with pytest.raises(actions.mailer.AuthError):
+            self._run()
+        assert env.pdf.call_count == 1
+        assert env.log.call_count == 1
+        assert env.log.call_args.args[1] == "Alpha" and env.log.call_args.args[4] == "failed"
+        env.close.assert_called()
+
+    def test_cancel_keeps_partial_result(self, env):
+        from tps.jobs import Cancelled
+
+        def progress(i, n, msg):
+            if i == 1:
+                raise Cancelled
+
+        with pytest.raises(Cancelled) as exc:
+            self._run(progress=progress)
+        assert exc.value.result.summary == "Sent 1 of 2 (cancelled)"
+        assert env.send.call_count == 1
+
+    def test_not_configured_refuses(self, env):
+        with patch("tps.actions.mailer.configured", return_value=False):
+            with pytest.raises(RuntimeError, match="Email sending isn't set up yet."):
+                self._run()
+        env.pr.assert_not_called()
+
+    def test_region_must_be_enabled(self, env):
+        with pytest.raises(ValueError):
+            actions.send_supplier_emails(self.M, "CN")
+
+    def test_close_browser_always_called(self, env):
+        self._run()
+        env.close.assert_called()
+        env.close.reset_mock()
+        env.pdf.side_effect = KeyboardInterrupt
+        with pytest.raises(KeyboardInterrupt):
+            self._run()
+        env.close.assert_called()
+
+    def test_temp_folder_is_removed(self, env):
+        self._run()
+        assert not Path(env.pdf.call_args.args[2]).exists()
+
+    def test_test_send_uses_first_to_send_supplier_and_logs_nothing(self, env):
+        result = actions.send_test_email(self.M, "BD", "me@pac-d.com")
+        env.send.assert_called_once()
+        msg = env.send.call_args.args[0]["message"]
+        assert [r["emailAddress"]["address"] for r in msg["toRecipients"]] == ["me@pac-d.com"]
+        assert msg["subject"] == "[TEST] " + actions.email_subject("Alpha", self.M)
+        assert msg["attachments"][0]["name"] == "Alpha_October_2026.pdf"
+        env.log.assert_not_called()
+        env.close.assert_called()
+        assert "me@pac-d.com" in result.summary
+
+    def test_test_send_with_nobody_to_send_uses_first_with_lines(self, env):
+        env.plan["to_send"] = []
+        env.plan["skipped"] = [{"supplier": "Zed", "reason": "r"}]
+        actions.send_test_email(self.M, "BD", "me@pac-d.com")
+        assert env.send.call_args.args[0]["message"]["subject"].endswith("| Done | October 2026")
+
+    def test_test_send_with_no_suppliers_raises(self, env):
+        env.plan.update(to_send=[], skipped=[], already_sent=[])
+        with pytest.raises(ValueError, match="No BD suppliers with lines in October 2026"):
+            actions.send_test_email(self.M, "BD", "me@pac-d.com")
+
+    def test_test_send_rejects_bad_address(self, env):
+        with pytest.raises(ValueError, match="Enter one email address for the test."):
+            actions.send_test_email(self.M, "BD", "a@x.com, b@x.com")

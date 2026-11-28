@@ -6,7 +6,11 @@ progress(done, total, message); every operation returns a Result.
 
 import logging
 import queue
+import re
+import shutil
+import tempfile
 import threading
+import time
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -14,10 +18,11 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from tps import config
+from tps import config, mailer
 from tps.common import get_report_month, report_region, safe_filename, split_emails
-from tps.db import clear_raw_data, set_supplier_emails
-from tps.extract import extract_by_supplier, extract_monthly, monthly_path
+from tps.db import clear_raw_data, email_statuses, log_email, set_supplier_emails
+from tps.extract import extract_by_supplier, extract_monthly, monthly_path, supplier_workbook
+from tps.jobs import Cancelled
 from tps.ingest import import_supplier_emails, is_file_processed, process_file
 from tps.metrics.summary import get_latest_data_month, get_summary_sources, get_supplier_emails_map
 from tps.metrics.supplier import get_supplier_countries_by_month, get_supplier_kpis, get_suppliers_for_month
@@ -25,6 +30,8 @@ from tps.reports.kpi_report import render_kpi_report
 from tps.reports.pdf import close_browser, html_to_pdf
 from tps.reports.summary_excel import render_summary_excel
 from tps.reports.supplier_report import render_report
+from tps.supplier_email import (ENABLED_REGIONS, email_subject, logo_attachments, plan_recipients,
+                                render_email)
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +47,11 @@ class Result:
     files: list[Path] = field(default_factory=list)
     folder: Path | None = None
     details: list[str] = field(default_factory=list)
+
+
+MAX_REQUEST_BYTES = 4_000_000  # Graph's sendMail request limit, JSON incl. base64 attachments
+SEND_PAUSE = 2.5  # seconds between sends
+_pause = time.sleep  # test seam
 
 
 def _no_progress(done: int, total: int, message: str) -> None:
@@ -291,3 +303,111 @@ def tail_log(lines: int = 50) -> list[str]:
         return config.LOG_FILE.read_text(errors="replace").splitlines()[-lines:]
     except FileNotFoundError:
         return []
+
+
+def _check_region(region: str) -> None:
+    if region not in ENABLED_REGIONS:
+        raise ValueError(f"Email sending isn't enabled for region {region}")
+    if not mailer.configured():
+        raise RuntimeError("Email sending isn't set up yet.")
+
+
+def _supplier_message(supplier: str, report_month: date, to: list[str], folder: Path, subject_prefix: str = "") -> dict:
+    """The Graph message for ONE supplier: its own PDF and workbook, plus the logos."""
+    pdf = _supplier_pdf(supplier, report_month, folder)
+    stem = f"{safe_filename(supplier)}_{report_month:%B_%Y}"
+    attachments = [
+        mailer.Attachment(f"{stem}.pdf", "application/pdf", pdf.read_bytes()),
+        mailer.Attachment(f"{stem}.xlsx",
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                          supplier_workbook(supplier, report_month)),
+        *logo_attachments(),
+    ]
+    return mailer.build_message(to, subject_prefix + email_subject(supplier, report_month),
+                                render_email(supplier, report_month), attachments)
+
+
+def send_supplier_emails(report_month: date, region: str, resend: bool = False,
+                         progress=_no_progress) -> Result:
+    """Email each supplier in the region its own PDF and workbook, one at a time.
+
+    Every attempted supplier is logged exactly once. resend=True also mails
+    suppliers already sent. A bad address or render failure fails only that
+    supplier; bad credentials (AuthError) stop the whole job.
+    """
+    _check_region(region)
+    plan = plan_recipients(report_month, region)
+    todo = plan["to_send"] + (plan["already_sent"] if resend else [])
+    todo.sort(key=lambda t: t["supplier"])
+    details = [f"Skipped {s['supplier']}: {s['reason']}" for s in plan["skipped"]]
+    if not resend:
+        details += [f"Already sent {s['supplier']}: not sent again" for s in plan["already_sent"]]
+    sent = failed = 0
+    pause_first = False  # a send was attempted, so pace the next one
+    skipped = len(plan["skipped"])
+    n = len(todo)
+    folder = Path(tempfile.mkdtemp())
+    try:
+        for i, entry in enumerate(todo):
+            supplier, emails = entry["supplier"], entry["emails"]
+            try:
+                progress(i, n, supplier)  # the cancel point; a send in flight always finishes and is logged
+            except Cancelled as c:
+                c.result = Result(f"Sent {sent} of {n} (cancelled)", details=details)
+                raise
+            if not resend and supplier in email_statuses(report_month):
+                skipped += 1
+                details.append(f"Skipped {supplier}: already sent (found in the send log)")
+                continue
+            if pause_first:
+                _pause(SEND_PAUSE)  # only ahead of a real send: never after the last or after a skip
+            pause_first = False
+            try:
+                message = _supplier_message(supplier, report_month, emails, folder)
+                size = mailer.request_size(message)
+                if size > MAX_REQUEST_BYTES:
+                    raise mailer.MailError(f"attachments too large ({size / 1_000_000:.1f} MB)")
+                pause_first = True
+                mailer.send_mail(message)
+            except mailer.AuthError as e:
+                log_email(report_month, supplier, region, emails, "failed", error=str(e))
+                raise
+            except mailer.SendUnknown as e:
+                log_email(report_month, supplier, region, emails, "unknown", error=str(e))
+                details.append(f"Unknown {supplier}: {e}; check Sent Items before sending again")
+            except Exception as e:
+                logger.exception(f"Email to {supplier} failed")
+                log_email(report_month, supplier, region, emails, "failed", error=str(e))
+                failed += 1
+                details.append(f"Failed {supplier}: {e}")
+            else:
+                log_email(report_month, supplier, region, emails, "sent")
+                sent += 1
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        close_browser()
+    return Result(f"Sent {sent}, failed {failed}, skipped {skipped}", details=details)
+
+
+def send_test_email(report_month: date, region: str, to: str, progress=_no_progress) -> Result:
+    """Send one supplier's real email to `to` only, subject marked [TEST]. Logs nothing."""
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", to or ""):
+        raise ValueError("Enter one email address for the test.")
+    _check_region(region)
+    plan = plan_recipients(report_month, region)
+    pool = plan["to_send"] or sorted(plan["already_sent"] + plan["skipped"], key=lambda t: t["supplier"])
+    if not pool:
+        raise ValueError(f"No {region} suppliers with lines in {report_month:%B %Y}")
+    supplier = pool[0]["supplier"]
+    progress(0, 1, supplier)
+    folder = Path(tempfile.mkdtemp())
+    try:
+        message = _supplier_message(supplier, report_month, [to], folder, "[TEST] ")
+        size = mailer.request_size(message)
+        if size > MAX_REQUEST_BYTES:
+            raise ValueError(f"attachments too large ({size / 1_000_000:.1f} MB)")
+        mailer.send_mail(message)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        close_browser()
+    return Result(f"Test email for {supplier} sent to {to}")
