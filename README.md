@@ -213,15 +213,25 @@ the server's `.env`, the send buttons stay disabled.
 
 1. Entra admin center, App registrations, New registration. Name it
    "TPS Compliance Dashboard mailer", single tenant.
-2. API permissions, Microsoft Graph, **Application** permission `Mail.Send`.
-   Grant admin consent.
-3. Restrict the app to the one mailbox with Exchange Online RBAC for
-   Applications: create a management scope matching `primark@pac-d.com` and
-   assign the role "Application Mail.Send" to the app's service principal,
-   using that scope.
-   - The older alternative is an `ApplicationAccessPolicy` with
-     `-AccessRight RestrictAccess`.
-   - Check the restriction with `Test-ServicePrincipalAuthorization` /
+2. Do **not** add or consent `Mail.Send` under the app's API permissions in
+   Entra. Entra grants and Exchange role assignments add up, so an Entra
+   consent would let the app send as every mailbox, whatever step 3 says.
+3. Give the app `Mail.Send` for the one mailbox only, with Exchange Online
+   RBAC for Applications (Exchange Online PowerShell, `Connect-ExchangeOnline`):
+
+   ```powershell
+   New-ServicePrincipal -AppId <application (client) ID> -ObjectId <object ID from Enterprise applications> -DisplayName "TPS Compliance Dashboard mailer"
+   New-ManagementScope -Name "TPS mailer - primark mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'primark@pac-d.com'"
+   New-ManagementRoleAssignment -App <application (client) ID> -Role "Application Mail.Send" -CustomResourceScope "TPS mailer - primark mailbox"
+   Test-ServicePrincipalAuthorization -Identity <application (client) ID> -Resource primark@pac-d.com
+   ```
+
+   The `-ObjectId` is the service principal's, from Entra > Enterprise
+   applications, not the one on the App registration page. The last command
+   should show "Application Mail.Send" in scope for `primark@pac-d.com`; run
+   it against another mailbox too and check it is *not* in scope there.
+   - The older alternative is Entra consent for `Mail.Send` plus an
+     `ApplicationAccessPolicy` with `-AccessRight RestrictAccess`, checked with
      `Test-ApplicationAccessPolicy`.
 4. Certificates & secrets, New client secret, 24 months. Note the expiry date.
 5. Send the tenant ID, client ID and secret to whoever edits the server's
