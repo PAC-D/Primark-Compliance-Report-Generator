@@ -1,17 +1,24 @@
 "use client";
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
+import { ReferenceLine } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { int, pct } from "@/lib/format";
 import { useChartDraw } from "@/lib/motion";
 
-/** BD = navy, CN = Primark blue, all = secondary ink (dotted on a line), or any --chart-n. */
-export type Tone = "bd" | "cn" | "all" | `chart-${number}`;
+/** BD = Primark blue, CN = neutral grey, all = secondary ink (dotted on a line), muted = a quiet grey line behind the one
+ *  in focus, or any --chart-n. */
+export type Tone = "bd" | "cn" | "all" | "muted" | `chart-${number}`;
 export type ChartSeries = { key: string; label: string; values: (number | null)[]; tone: Tone };
-export type ChartCardProps = { title: string; subtitle?: string; labels: string[]; series: ChartSeries[]; unit: "%" | "count"; digits?: number }; // digits: most decimals a count shows in the tooltip (default 3, as int)
+export type ChartCardProps = {
+  title: string; subtitle?: string; labels: string[]; series: ChartSeries[]; unit: "%" | "count";
+  digits?: number; // most decimals a count shows in the tooltip (default 3, as int)
+  onPick?: (key: string) => void; // makes the legend entries buttons, e.g. to choose which series is in focus
+  bands?: boolean; // a compliance % chart: draws the 95% and 40% lines
+};
 
-const TONE: Record<string, string> = { bd: "var(--chart-1)", cn: "var(--chart-2)", all: "var(--chart-3)" };
+const TONE: Record<string, string> = { bd: "var(--chart-1)", cn: "var(--chart-2)", all: "var(--chart-3)", muted: "var(--chart-muted)" };
 const toneColor = (t: Tone): string => TONE[t] ?? `var(--${t})`;
 export const LABEL = "__label"; // the row's x value; a key no series uses
 /** A series' id in the chart config and CSS (--color-s0, …): by position, so any key (spaces, "&", …) is safe in CSS. */
@@ -31,9 +38,15 @@ export const tooltip = (unit: ChartCardProps["unit"], cursor: boolean | object =
   <ChartTooltip cursor={cursor} content={<ChartTooltipContent valueFormatter={formatValue(unit, digits)} />} />
 );
 
+/** The report's two lines on every % chart: 95% and up is a top performer, below 40% needs follow-up. */
+export const thresholds = (bands?: boolean) => bands ? [
+  <ReferenceLine key="95" y={95} stroke="var(--ok)" strokeOpacity={0.55} strokeDasharray="3 4" ifOverflow="extendDomain" />,
+  <ReferenceLine key="40" y={40} stroke="var(--red)" strokeOpacity={0.55} strokeDasharray="3 4" ifOverflow="extendDomain" />,
+] : null;
+
 /** The card around every chart: title, legend, subtitle, the chart with its hover tooltip, and the draw-in on first view.
  *  Recharts' own animation is off in the charts (isAnimationActive={false}): GSAP draws them in. */
-export function ChartCard({ title, subtitle, series, children }: Omit<ChartCardProps, "labels" | "unit"> & {
+export function ChartCard({ title, subtitle, series, onPick, children }: Omit<ChartCardProps, "labels" | "unit"> & {
   children: React.ComponentProps<typeof ChartContainer>["children"];
 }) {
   const scope = useRef<HTMLDivElement>(null);
@@ -44,7 +57,7 @@ export function ChartCard({ title, subtitle, series, children }: Omit<ChartCardP
       <CardHeader>
         <CardTitle className="flex flex-wrap items-baseline gap-x-2.5">
           {title}
-          {series.length > 1 && <Legend series={series} />}
+          {series.length > 1 && <Legend series={series} onPick={onPick} />}
         </CardTitle>
         {subtitle && <CardDescription>{subtitle}</CardDescription>}
       </CardHeader>
@@ -57,14 +70,18 @@ export function ChartCard({ title, subtitle, series, children }: Omit<ChartCardP
   );
 }
 
-function Legend({ series }: { series: ChartSeries[] }): ReactNode {
+function Legend({ series, onPick }: { series: ChartSeries[]; onPick?: (key: string) => void }): ReactNode {
   return (
     <span className="legend m-0! ml-auto!">
-      {series.map((s) => (
-        <span key={s.key} className={s.tone === "all" ? "dash" : undefined} style={{ "--c": toneColor(s.tone) } as CSSProperties}>
-          {s.label}
-        </span>
-      ))}
+      {series.map((s) => {
+        const style = { "--c": toneColor(s.tone) } as CSSProperties;
+        const cls = s.tone === "all" ? "dash" : undefined;
+        return onPick ? (
+          <button key={s.key} type="button" className={cls} style={style} aria-pressed={s.tone !== "muted"} onClick={() => onPick(s.key)}>
+            {s.label}
+          </button>
+        ) : <span key={s.key} className={cls} style={style}>{s.label}</span>;
+      })}
     </span>
   );
 }

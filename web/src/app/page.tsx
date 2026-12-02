@@ -117,7 +117,7 @@ function DashboardPage() {
       {/* first load: the sections' shapes; a problem replaces them with its message above */}
       {!loaded && !problem && (
         <>
-          <StatSkeletons count={6} />
+          <StatSkeletons count={5} />
           <Loading className="grid gap-3.5 lg:grid-cols-2"><ChartSkeleton /><ChartSkeleton /></Loading>
           {[5, 6, 6, 8].map((rows, i) => <Loading key={i}><SectionSkeleton rows={rows} /></Loading>)}
         </>

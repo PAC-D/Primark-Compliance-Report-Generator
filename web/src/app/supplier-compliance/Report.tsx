@@ -48,7 +48,7 @@ export function Report({ d }: { d: SupplierReport }) {
       <div data-arrive className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl bg-primary px-6 py-5 text-white">
         <div className="min-w-0 flex-1 basis-64">
           <div className="text-xs font-medium text-white/70">Supplier</div>
-          <h2 className="mt-0.5 text-[22px] leading-tight font-bold tracking-[-.015em] break-words">{d.supplier_name}</h2>
+          <h2 className="mt-0.5 text-[22px] leading-tight font-semibold tracking-[-.015em] break-words">{d.supplier_name}</h2>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {countries.map((c) => <span key={c} className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs">{c}</span>)}
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs">
@@ -58,7 +58,7 @@ export function Report({ d }: { d: SupplierReport }) {
         </div>
         <div className="text-right">
           <div className="text-xs font-medium text-white/70">Overall rank</div>
-          <div className="text-[44px] leading-none font-bold tracking-[-.03em]">#<Num value={d.ranking} /></div>
+          <div className="text-[44px] leading-none font-semibold tracking-[-.03em]">#<Num value={d.ranking} /></div>
           <div className="mt-1 text-xs text-white/80">of {int(d.total_suppliers)} suppliers</div>
           {d.shared && <div className="mt-1.5"><Shared /></div>}
         </div>
@@ -68,7 +68,7 @@ export function Report({ d }: { d: SupplierReport }) {
       <div className="grid gap-3.5 md:grid-cols-[1fr_.8fr_1.2fr]">
         <Tile label="Compliance rate" aside={<span className={cn("font-semibold", BAND_TEXT[tone.tone])}>{tone.label}</span>}>
           <NumberFlowGroup>
-            <div className={cn("text-[28px] leading-tight font-bold tracking-[-.022em]", BAND_TEXT[tone.tone])}>
+            <div className={cn("text-[28px] leading-tight font-semibold tracking-[-.022em]", BAND_TEXT[tone.tone])}>
               <Num value={d.compliance_rate} format={RATE_DP} suffix="%" />
             </div>
           </NumberFlowGroup>
@@ -81,7 +81,7 @@ export function Report({ d }: { d: SupplierReport }) {
           </div>
         </Tile>
         <Tile label="Factories" aside="This month">
-          <div className="text-[28px] leading-tight font-bold tracking-[-.022em]"><Num value={d.kpis.factory_count} /></div>
+          <div className="text-[28px] leading-tight font-semibold tracking-[-.022em]"><Num value={d.kpis.factory_count} /></div>
           <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-fill">
             {BANDS.filter((b) => fb(b.key)).map((b) => <i key={b.key} className={cn("block h-full", b.bg)} style={{ flex: fb(b.key) }} />)}
           </div>
@@ -108,12 +108,12 @@ export function Report({ d }: { d: SupplierReport }) {
 
       {/* Charts */}
       <div data-arrive className="grid gap-3.5 lg:grid-cols-3">
-        <BarChartCard title="Monthly compliance" subtitle={labelsSpan(d.monthly_compliance_labels)} unit="%" labels={d.monthly_compliance_labels}
+        <BarChartCard bands title="Monthly compliance" subtitle={labelsSpan(d.monthly_compliance_labels)} unit="%" labels={d.monthly_compliance_labels}
           series={[{ key: "rate", label: "Compliance", values: d.monthly_compliance_scores, tone: "chart-1" }]} />
         <BarChartCard title="Standard carton usage" subtitle={labelsSpan(d.standard_carton_labels)} unit="%" labels={d.standard_carton_labels}
-          series={[{ key: "std", label: "Standard cartons", values: d.standard_carton_scores, tone: "chart-2" }]} />
+          series={[{ key: "std", label: "Standard cartons", values: d.standard_carton_scores, tone: "chart-1" }]} />
         <LineChartCard title="Product density" subtitle="Units per CBM" unit="count" digits={0} labels={d.density_labels}
-          series={[{ key: "density", label: "Units per CBM", values: d.density_scores, tone: "chart-2" }]} />
+          series={[{ key: "density", label: "Units per CBM", values: d.density_scores, tone: "chart-1" }]} />
       </div>
 
       {/* Tables */}

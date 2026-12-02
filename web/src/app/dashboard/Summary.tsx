@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { BarChartCard } from "@/components/charts/BarChartCard";
 import { LineChartCard } from "@/components/charts/LineChartCard";
 import { Num, NumberFlowGroup } from "@/components/Num";
@@ -12,11 +13,11 @@ const avg = (v: (number | null | undefined)[]) => {
   return n.length ? n.reduce((a, b) => a + b, 0) / n.length : null;
 };
 
-function Stat({ label, caption, children }: { label: string; caption: React.ReactNode; children: React.ReactNode }) {
+function Stat({ label, caption, lead, children }: { label: string; caption: React.ReactNode; lead?: boolean; children: React.ReactNode }) {
   return (
-    <Card data-arrive className="gap-1.5 px-4.5">
+    <Card data-arrive className={lead ? "col-span-2 gap-1.5 px-4.5" : "gap-1.5 px-4.5"}>
       <div className="text-xs font-medium text-ink2">{label}</div>
-      <div className="text-[28px] leading-tight font-bold tracking-[-.022em]">{children}</div>
+      <div className={lead ? "text-[36px] leading-tight font-semibold tracking-[-.022em]" : "text-[28px] leading-tight font-semibold tracking-[-.022em]"}>{children}</div>
       <div className="text-xs text-ink2">{caption}</div>
     </Card>
   );
@@ -35,15 +36,17 @@ export function Summary({ d, month }: { d: Dashboard; month: string }) {
     : [];
   const change = both.length ? avg(both.map((r) => r[n - 1]))! - avg(both.map((r) => r[n - 2]))! : null;
   const prev = monthName(addMonths(month, -1), { month: "long" });
+  // The trend shows one country in blue and the rest in grey: the one picked in the legend, else the lowest this month.
+  const latest = (c: string) => (d.country_data[c] ?? [])[n - 1] ?? Infinity;
+  const lowest = [...d.country_order].sort((a, b) => latest(a) - latest(b))[0];
+  const [picked, setPicked] = useState<string | null>(null);
+  const focus = picked && d.country_order.includes(picked) ? picked : lowest;
 
   return (
     <>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3.5">
-        <Stat label="Suppliers" caption="Sources this month"><Num value={d.sources.total_suppliers} /></Stat>
-        <Stat label="Factories" caption="Sources this month"><Num value={d.sources.total_factories} /></Stat>
-        <Stat label="Lines" caption="Reflected lines"><Num value={d.line_totals.reflected_lines} /></Stat>
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 xl:grid-cols-6">
         <NumberFlowGroup>
-          <Stat label="Average compliance" caption={change == null ? "Across countries" : (
+          <Stat lead label="Average compliance" caption={change == null ? "Across countries" : (
             <><span className={change < 0 ? "font-semibold text-danger" : "font-semibold text-ok"}>
               <Num value={change} format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} suffix=" pts" signed />
             </span> vs {prev}</>
@@ -51,17 +54,20 @@ export function Summary({ d, month }: { d: Dashboard; month: string }) {
             <Num value={now} format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }} suffix="%" />
           </Stat>
         </NumberFlowGroup>
-        <Stat label="Working days" caption="Monday to Friday"><Num value={d.working_days} /></Stat>
-        <Stat label="Calendar days" caption={`In ${d.month_name}`}><Num value={d.days_in_month} /></Stat>
+        <Stat label="Suppliers" caption="Sources this month"><Num value={d.sources.total_suppliers} /></Stat>
+        <Stat label="Factories" caption="Sources this month"><Num value={d.sources.total_factories} /></Stat>
+        <Stat label="Lines" caption="Reflected lines"><Num value={d.line_totals.reflected_lines} /></Stat>
+        <Stat label="Working days" caption={`Monday to Friday · ${d.days_in_month} days`}><Num value={d.working_days} /></Stat>
       </div>
       <div data-arrive className="grid gap-3.5 lg:grid-cols-2">
-        <BarChartCard title="Compliance by country" subtitle={`${d.month_name} ${d.year}`} unit="%"
+        <BarChartCard bands title="Compliance by country" subtitle={`${d.month_name} ${d.year}`} unit="%"
           labels={d.compliance_data.map((c) => c.country)}
           series={[{ key: "rate", label: "Compliance", values: d.compliance_data.map((c) => c.compliance_rate), tone: "chart-1" }]} />
-        <LineChartCard title="Compliance by country, by month" unit="%"
-          subtitle={n ? `${d.chart_labels[0]} to ${d.chart_labels[n - 1]} · a gap where a country shipped nothing` : undefined}
+        <LineChartCard bands title="Compliance by country, by month" unit="%"
+          subtitle={n ? `${d.chart_labels[0]} to ${d.chart_labels[n - 1]} · ${focus} in blue; pick another in the legend` : undefined}
           labels={d.chart_labels}
-          series={d.country_order.map((c, i) => ({ key: c, label: c, values: d.country_data[c] ?? [], tone: `chart-${(i % 9) + 1}` as const }))} />
+          onPick={setPicked}
+          series={d.country_order.map((c) => ({ key: c, label: c, values: d.country_data[c] ?? [], tone: c === focus ? "chart-1" as const : "muted" as const }))} />
       </div>
     </>
   );

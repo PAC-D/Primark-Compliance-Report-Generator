@@ -50,7 +50,7 @@ function Stat({ label, caption, children }: { label: string; caption?: React.Rea
   return (
     <Card data-arrive className="gap-1.5 px-4.5">
       <div className="text-xs font-medium text-ink2">{label}</div>
-      <div className="text-[28px] leading-tight font-bold tracking-[-.022em]">{children}</div>
+      <div className="text-[28px] leading-tight font-semibold tracking-[-.022em]">{children}</div>
       <div className="min-h-4 text-xs text-ink2">{caption}</div>
     </Card>
   );
@@ -220,9 +220,9 @@ function Kpi() {
         {first && (
           <>
             <StatSkeletons count={5} />
-            <Loading className="grid gap-3.5 lg:grid-cols-2">
+            <Loading className="flex flex-col gap-3.5">
               <ChartSkeleton />
-              <div className="flex flex-col gap-3.5"><ChartSkeleton /><ChartSkeleton /></div>
+              <div className="grid gap-3.5 lg:grid-cols-2"><ChartSkeleton /><ChartSkeleton /></div>
             </Loading>
           </>
         )}
@@ -251,10 +251,10 @@ function Kpi() {
         </div>}
 
         {d && (empty ? <p className="text-ink2">No lines match these filters.</p> : (
-          <div data-arrive className="grid gap-3.5 lg:grid-cols-2">
+          <div data-arrive className="flex flex-col gap-3.5">
             <StackedBarChartCard title="Reflected lines by region" subtitle={caption} unit="count" labels={labels}
               series={bdcn((r) => d.region_lines[r], "lines")} />
-            <div className="flex flex-col gap-3.5">
+            <div className="grid gap-3.5 lg:grid-cols-2">
               <LineChartCard title="Suppliers by month" subtitle={caption} unit="count" labels={d.people.labels}
                 series={bdcn((r) => d.people[r].suppliers, "suppliers")} />
               <LineChartCard title="Factories by month" subtitle={caption} unit="count" labels={d.people.labels}

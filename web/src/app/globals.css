@@ -82,7 +82,7 @@
    data-theme on <html> comes from localStorage (src/lib/theme.ts); none means System. */
 :root {
   --canvas:#F5F5F7; --surface:#FFFFFF; --surface2:#FAFAFC; --ink:#1D1D1F; --ink2:#6E6E73; --line:#E5E5EA; --line2:#F0F0F3;
-  --fill:rgba(118,118,128,.12); --bar:rgba(255,255,255,.72); --primary:#002B61; --accent:#00A0D5; --accent-ink:#00658A;
+  --fill:rgba(118,118,128,.12); --bar:#FFFFFF; --cn:#AEAEB2; --primary:#002B61; --accent:#00A0D5; --accent-ink:#00658A;
   --amber:#A15F00; --amber-bar:#FF9F0A; --red:#D70015; --ok:#1B7F3B; --warn-soft:#FFF4E5;
   --shadow:0 1px 3px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.05); --pop:0 10px 30px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.08);
   --seg:0 1px 3px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04); --tick:rgba(0,160,213,.11);
@@ -96,7 +96,7 @@
   --primary-foreground:#fff; --secondary:var(--fill); --secondary-foreground:var(--ink);
   --muted:var(--fill); --muted-foreground:var(--ink2); --destructive:var(--red);
   --border:var(--line); --input:var(--line); --ring:var(--accent);
-  --chart-1:var(--primary); --chart-2:var(--accent); --chart-3:var(--ink2); --chart-4:var(--amber-bar); --chart-5:var(--ok);
+  --chart-1:var(--accent); --chart-2:var(--cn); --chart-muted:color-mix(in srgb, var(--ink2) 40%, transparent); --chart-3:var(--ink2); --chart-4:var(--amber-bar); --chart-5:var(--ok);
   /* more series (one line per country): the workbook's colour-blind-checked palette, mid tones that read on both themes */
   --chart-6:#EB6834; --chart-7:#8E7CE0; --chart-8:#E87BA4; --chart-9:#A0785A;
   --radius:14px;
@@ -104,16 +104,16 @@
 /* While a selection bar is up (bottom centre), toasts sit above it rather than over it. !important beats Sonner's inline variables. */
 body:has([data-selbar]) [data-sonner-toaster] { --offset-bottom: 84px !important; --mobile-offset-bottom: 120px !important; }
 :root[data-theme="dark"] {
-  --canvas:#000000; --surface:#1C1C1E; --surface2:#232325; --ink:#F5F5F7; --ink2:#98989D; --line:#38383A; --line2:#2C2C2E;
-  --fill:rgba(118,118,128,.24); --bar:rgba(28,28,30,.72); --primary:#0A6FB5; --accent:#2BB8EA; --accent-ink:#7FD3F2;
+  --canvas:#0F0F11; --surface:#1C1C1E; --surface2:#232325; --ink:#F5F5F7; --ink2:#98989D; --line:#38383A; --line2:#2C2C2E;
+  --fill:rgba(118,118,128,.24); --bar:#161618; --cn:#636366; --primary:#0A6FB5; --accent:#2BB8EA; --accent-ink:#7FD3F2;
   --amber:#FFB340; --red:#FF6961; --ok:#32D74B; --warn-soft:#3A2A10;
   --shadow:0 0 0 .5px rgba(255,255,255,.08); --pop:0 10px 30px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.1);
   --seg:0 0 0 .5px rgba(255,255,255,.1); --tick:rgba(43,184,234,.16); color-scheme:dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --canvas:#000000; --surface:#1C1C1E; --surface2:#232325; --ink:#F5F5F7; --ink2:#98989D; --line:#38383A; --line2:#2C2C2E;
-    --fill:rgba(118,118,128,.24); --bar:rgba(28,28,30,.72); --primary:#0A6FB5; --accent:#2BB8EA; --accent-ink:#7FD3F2;
+    --canvas:#0F0F11; --surface:#1C1C1E; --surface2:#232325; --ink:#F5F5F7; --ink2:#98989D; --line:#38383A; --line2:#2C2C2E;
+    --fill:rgba(118,118,128,.24); --bar:#161618; --cn:#636366; --primary:#0A6FB5; --accent:#2BB8EA; --accent-ink:#7FD3F2;
     --amber:#FFB340; --red:#FF6961; --ok:#32D74B; --warn-soft:#3A2A10;
     --shadow:0 0 0 .5px rgba(255,255,255,.08); --pop:0 10px 30px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.1);
     --seg:0 0 0 .5px rgba(255,255,255,.1); --tick:rgba(43,184,234,.16); color-scheme:dark;
@@ -198,7 +198,7 @@ body:has([data-selbar]) [data-sonner-toaster] { --offset-bottom: 84px !important
   /* Top bar */
   .topbar {
     position: sticky; top: 0; z-index: 20; height: var(--bar-h); display: flex; align-items: center; gap: 22px; padding: 0 24px;
-    background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    background: var(--bar);
     border-bottom: 1px solid var(--line); transition: background-color .35s ease, border-color .35s ease;
   }
   .logos { display: flex; align-items: center; gap: 14px; flex: none; }
@@ -206,7 +206,7 @@ body:has([data-selbar]) [data-sonner-toaster] { --offset-bottom: 84px !important
   .logo-pacd { height: 24px; width: auto; }
   .logo-primark { height: 21px; width: auto; max-width: none; margin: 0 -11px; } /* the file has 11px of empty space each side */
   .logo-divider { width: 1px; height: 20px; background: var(--line); }
-  /* No backing in either theme: the original files as they are (the navy PAC-D logo on black was accepted) */
+  /* No backing in either theme: the original files as they are (the navy PAC-D logo reads on the lifted dark canvas) */
   .navtrack { position: relative; display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--fill); min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .navpill { position: absolute; left: 0; top: 2px; height: 30px; border-radius: 8px; background: var(--surface); box-shadow: var(--seg); opacity: 0; }
   .navpill[data-ready] { transition: transform .22s cubic-bezier(.2,0,0,1), width .22s cubic-bezier(.2,0,0,1); }
@@ -231,14 +231,15 @@ body:has([data-selbar]) [data-sonner-toaster] { --offset-bottom: 84px !important
   }
 
   /* Page */
-  #content { padding: 22px 24px 76px; max-width: 2200px; margin: 0 auto; }
+  #content { padding: 24px 24px 32px; max-width: 2200px; margin: 0 auto; }
   #content:focus { outline: none; } /* the skip link's target: focus lands here, no ring round the whole page */
   @media (max-width: 639px) { #content { padding-inline: 16px; } }
   .head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-  .head h1 { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.022em; }
+  .head h1 { font-size: 28px; font-weight: 600; line-height: 1.15; letter-spacing: -.022em; }
   .head p { color: var(--ink2); margin-top: 2px; }
   .head .act { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .site-footer { position: fixed; right: 18px; bottom: 18px; z-index: 10; padding: 8px 10px; border-radius: 10px; font-size: 11px; color: var(--ink2); background: var(--surface); box-shadow: var(--shadow); }
+  .site-footer { max-width: 2200px; margin: 0 auto; padding: 0 24px 24px; font-size: 12px; color: var(--ink2); }
+  @media (max-width: 639px) { .site-footer { padding-inline: 16px; } }
   .note { color: var(--ink2); font-size: 12px; margin-top: -4px; }
 
   /* Segmented control */
@@ -253,7 +254,10 @@ body:has([data-selbar]) [data-sonner-toaster] { --offset-bottom: 84px !important
 
   /* The legend under a chart title (ChartCard) */
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; font-weight: 400; color: var(--ink2); }
-  .legend span { white-space: nowrap; }
-  .legend span::before { content: ""; display: inline-block; width: 11px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: 2px; background: var(--c); }
-  .legend span.dash::before { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 6px); }
+  .legend > * { white-space: nowrap; }
+  .legend > *::before { content: ""; display: inline-block; width: 11px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: 2px; background: var(--c); }
+  .legend > .dash::before { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 6px); }
+  /* A legend you pick from: the series in focus reads as text, the rest stay quiet until hovered */
+  .legend button { color: var(--ink2); border-radius: 4px; transition: color .15s ease; }
+  .legend button:hover, .legend button[aria-pressed="true"] { color: var(--ink); }
 }

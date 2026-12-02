@@ -34,10 +34,10 @@ export const BAND_TEXT = { lo: "text-danger font-semibold", mid: "text-warn", hi
 export const BAND_CELL = { lo: "bg-danger/6 text-danger font-semibold", mid: "bg-warn/6 text-warn", hi: "" } as const;
 export const bandOf = (v: number | null) => (v == null ? null : band(v));
 
-/** A % in its band colour; "–" when missing. */
+/** A % in a table: red below 40%, amber 40–70%, plain text from 70% (colour only where a row needs a look); "–" when missing. */
 export function Rate({ value, className }: { value: number | null; className?: string }) {
   const b = bandOf(value);
-  return <span className={cn(b && BAND_TEXT[b], className)}>{value == null ? "–" : `${value.toFixed(1)}%`}</span>;
+  return <span className={cn(b && b !== "hi" && BAND_TEXT[b], className)}>{value == null ? "–" : `${value.toFixed(1)}%`}</span>;
 }
 
 /** A plain table scroller: the shadcn Table sits inside, its header sticks while the rows scroll. */
