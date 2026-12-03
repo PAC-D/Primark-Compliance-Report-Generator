@@ -233,18 +233,18 @@ the server's `.env`, the send buttons stay disabled.
    - The older alternative is Entra consent for `Mail.Send` plus an
      `ApplicationAccessPolicy` with `-AccessRight RestrictAccess`, checked with
      `Test-ApplicationAccessPolicy`.
-   - Large attachments (over about 3 MB, so emails over 4 MB) are sent through
-     a Graph draft, which also needs `Mail.ReadWrite` on the same mailbox:
+   - Emails over 4 MB (a big supplier's PDF) are sent through a Graph draft,
+     which also needs `Mail.ReadWrite` on the same mailbox:
 
      ```powershell
      New-ManagementRoleAssignment -App <application (client) ID> -Role "Application Mail.ReadWrite" -CustomResourceScope "TPS mailer - primark mailbox"
      Test-ServicePrincipalAuthorization -Identity <application (client) ID> -Resource primark@pac-d.com
      ```
 
-     Tenants on the older route: grant `Mail.ReadWrite` as an Entra application permission too; the same `ApplicationAccessPolicy` covers it.
+     Without `Mail.ReadWrite`, those suppliers fail with a message asking for
+     the permission; the rest still send.
 
-     Without it, those suppliers fail with a message asking for the permission;
-     the rest still send.
+     Tenants on the older route: grant `Mail.ReadWrite` as an Entra application permission too; the same `ApplicationAccessPolicy` covers it.
 4. Certificates & secrets, New client secret, 24 months. Note the expiry date.
 5. Send the tenant ID, client ID and secret to whoever edits the server's
    `.env`. Never send them by email in plain text; use a password manager
