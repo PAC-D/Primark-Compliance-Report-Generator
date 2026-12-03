@@ -127,7 +127,8 @@ def _graph_message(r: httpx.Response) -> str:
 
 
 def _call(client, method, url, *, json=None, content=None, headers=None, authed=True,
-          ok=(200, 201, 202, 204), on_403=None, may_have_sent=False):
+          ok=(200, 201, 202, 204), on_403=None, may_have_sent=False,
+          unknown_5xx=False):
     """One Graph request with the shared rules: token, one 401 refresh, 429/5xx retry."""
     global _token
     refreshed = False
@@ -152,8 +153,12 @@ def _call(client, method, url, *, json=None, content=None, headers=None, authed=
             continue
         if r.status_code == 403 and on_403:
             raise MailError(on_403)
+        if r.status_code == 401 and not authed:
+            raise MailError("upload session expired")
         if r.status_code in (401, 403):
             raise AuthError(r.status_code)
+        if r.status_code >= 500 and unknown_5xx:  # Graph may have sent it; a retry could not tell
+            raise SendUnknown(f"Microsoft Graph failed (HTTP {r.status_code}) after the send; the email may have been sent")
         if r.status_code == 429 or r.status_code >= 500:
             attempt += 1
             if attempt >= _TRIES:
@@ -184,14 +189,22 @@ def deliver(message: dict) -> None:
         return send_mail(message)
     base = f"https://graph.microsoft.com/v1.0/users/{_env('MAIL_FROM')}/messages"
     atts = message["message"].get("attachments", [])
-    big = [a for a in atts if len(base64.b64decode(a["contentBytes"])) >= UPLOAD_MIN]
-    draft = {**message["message"], "attachments": [a for a in atts if a not in big]}
+    # The draft carries only body, recipients and inline logos; every other attachment is added on
+    # its own so no single request is near Graph's 4 MB limit.
+    draft = {**message["message"], "attachments": [a for a in atts if a.get("isInline")]}
     kw = {"on_403": READWRITE_MSG}
     with _http() as client:
-        draft_id = _call(client, "POST", base, json=draft, **kw).json()["id"]
+        r = _call(client, "POST", base, json=draft, **kw)
         try:
-            for a in big:
+            draft_id = r.json()["id"]
+        except (ValueError, KeyError, TypeError):
+            raise MailError("Unexpected reply from Microsoft Graph") from None
+        try:
+            for a in (a for a in atts if not a.get("isInline")):
                 data = base64.b64decode(a["contentBytes"])
+                if len(data) < UPLOAD_MIN:
+                    _call(client, "POST", f"{base}/{draft_id}/attachments", json=a, **kw)
+                    continue
                 item = {"attachmentType": "file", "name": a["name"], "size": len(data),
                         "contentType": a["contentType"]}
                 session = _call(client, "POST", f"{base}/{draft_id}/attachments/createUploadSession",
@@ -201,7 +214,8 @@ def deliver(message: dict) -> None:
                     chunk = data[start:start + CHUNK]
                     _call(client, "PUT", upload_url, content=chunk, authed=False, **kw,
                           headers={"Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{len(data)}"})
-            _call(client, "POST", f"{base}/{draft_id}/send", ok=(202,), may_have_sent=True, **kw)
+            _call(client, "POST", f"{base}/{draft_id}/send", ok=(202,), may_have_sent=True,
+                  unknown_5xx=True, **kw)
         except SendUnknown:
             raise  # it may have gone out: keep the draft
         except Exception as e:

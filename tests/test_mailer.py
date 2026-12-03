@@ -235,10 +235,13 @@ def test_deliver_over_10mb_refused_before_any_request():
 
 def test_deliver_large_goes_through_a_draft():
     import json as _j
-    calls = drive(_msg(3_500_000, 20_000, 50), happy())
-    assert [r.method for r in calls] == ["POST", "POST", "PUT", "PUT", "POST"]
+    routes = happy()
+    routes.insert(1, ("POST", "/D1/attachments", httpx.Response(201, json={})))
+    calls = drive(_msg(3_500_000, 20_000, 50), routes)
+    assert [r.method for r in calls] == ["POST", "POST", "PUT", "PUT", "POST", "POST"]
     draft = _j.loads(calls[0].content)
-    assert [a["name"] for a in draft["attachments"]] == ["f1.bin", "f2.bin"] and "saveToSentItems" not in draft
+    assert [a["name"] for a in draft["attachments"]] == ["f2.bin"] and "saveToSentItems" not in draft
+    assert _j.loads(calls[4].content)["name"] == "f1.bin"
     assert _j.loads(calls[1].content) == {"AttachmentItem": {
         "attachmentType": "file", "name": "f0.bin", "size": 3_500_000, "contentType": "application/octet-stream"}}
     puts = calls[2:4]
@@ -297,9 +300,82 @@ def test_draft_429_retries():
     assert sleeps == [3]
 
 
-def test_secret_never_in_draft_errors():
+def test_secret_never_in_draft_errors(caplog):
     routes = happy()
-    routes[1] = ("POST", "/D1/attachments/createUploadSession", httpx.Response(500))
+    routes[1] = ("POST", "/D1/attachments/createUploadSession",
+                 httpx.Response(500, json={"error_description": SECRET, "error": {"code": "x"}}))
+    routes[4] = ("DELETE", "/D1", httpx.Response(500, json={"error_description": SECRET}))
     with pytest.raises(mailer.MailError) as e:
         drive(_msg(3_500_000), routes, sleeps=[])
-    assert SECRET not in str(e.value)
+    assert SECRET not in str(e.value) and SECRET not in caplog.text and "tok-1" not in caplog.text
+
+
+def test_send_5xx_is_unknown_without_retry_and_keeps_the_draft():
+    routes = happy()
+    routes[3] = ("POST", "/D1/send", httpx.Response(503))
+    sleeps = []
+    with pytest.raises(mailer.SendUnknown):
+        drive(_msg(3_500_000), routes, sleeps)
+    assert sleeps == [] and len([r for r in drive.seen if r.url.path.endswith("/send")]) == 1
+    assert not [r for r in drive.seen if r.method == "DELETE"]
+
+
+def test_send_403_is_permission_message_and_deletes_draft():
+    routes = happy()
+    routes[3] = ("POST", "/D1/send", httpx.Response(403))
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(3_500_000), routes)
+    assert str(e.value) == mailer.READWRITE_MSG
+    assert [r.method for r in drive.seen if r.url.path.endswith("/D1")] == ["DELETE"]
+
+
+def test_chunk_429_is_retried():
+    sleeps = []
+    routes = happy()
+    routes[2] = ("PUT", UPLOAD, [httpx.Response(429, headers={"Retry-After": "2"}),
+                                 httpx.Response(200), httpx.Response(201)])
+    drive(_msg(3_500_000), routes, sleeps)
+    assert sleeps == [2]
+
+
+def test_connect_error_on_put_is_mail_error_and_deletes_draft():
+    def boom():
+        raise httpx.ConnectError("no")
+
+    routes = happy()
+    routes[2] = ("PUT", UPLOAD, boom)
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(3_500_000), routes)
+    assert not isinstance(e.value, mailer.SendUnknown)
+    assert [r.method for r in drive.seen if r.url.path.endswith("/D1")] == ["DELETE"]
+
+
+def test_put_401_is_upload_session_expired():
+    routes = happy()
+    routes[2] = ("PUT", UPLOAD, httpx.Response(401))
+    with pytest.raises(mailer.MailError, match="upload session expired") as e:
+        drive(_msg(3_500_000), routes)
+    assert not isinstance(e.value, mailer.AuthError)
+
+
+def test_malformed_draft_reply_is_mail_error_and_malformed_session_deletes():
+    with pytest.raises(mailer.MailError):
+        drive(_msg(3_500_000), [("POST", BASE, httpx.Response(201, json={}))])
+    routes = happy()
+    routes[1] = ("POST", "/D1/attachments/createUploadSession", httpx.Response(201, json={}))
+    with pytest.raises(mailer.MailError):
+        drive(_msg(3_500_000), routes)
+    assert [r.method for r in drive.seen if r.url.path.endswith("/D1")] == ["DELETE"]
+
+
+def test_mid_size_attachments_are_added_one_by_one():
+    import json as _j
+    routes = [("POST", BASE, httpx.Response(201, json={"id": "D1"})),
+              ("POST", "/D1/attachments", httpx.Response(201, json={})),
+              ("POST", "/D1/send", httpx.Response(202))]
+    calls = drive(_msg(2_500_000, 2_500_000, 50), routes)
+    assert [r.url.path.split("messages")[-1] for r in calls] == ["", "/D1/attachments", "/D1/attachments", "/D1/send"]
+    draft = _j.loads(calls[0].content)
+    assert [a["isInline"] for a in draft["attachments"]] == [True]
+    assert [_j.loads(c.content)["name"] for c in calls[1:3]] == ["f0.bin", "f1.bin"]
+    assert all(len(c.content) < 4_000_000 for c in calls)
