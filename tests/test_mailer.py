@@ -177,3 +177,129 @@ def test_odd_token_reply_is_mail_error(reply):
     with pytest.raises(mailer.MailError, match="Unexpected reply from Microsoft sign-in") as e:
         run(lambda r: reply)
     assert "proxy" not in str(e.value)
+
+
+# ---- deliver: draft + upload session -------------------------------------------------
+
+BASE = "https://graph.microsoft.com/v1.0/users/primark@pac-d.com/messages"
+UPLOAD = "https://upload.example/session/abc"
+
+
+def _msg(*sizes):
+    atts = [mailer.Attachment(f"f{i}.bin", "application/octet-stream", b"x" * n,
+                              content_id="logo" if n < 100 else None) for i, n in enumerate(sizes)]
+    return mailer.build_message(["a@x.com"], "S", "<p>hi</p>", atts)
+
+
+def drive(message, routes, sleeps=None):
+    """Run deliver on a router. routes: (method, url-suffix, response | callable | list popped in turn)."""
+    seen = drive.seen = []
+    sleeps = [] if sleeps is None else sleeps
+
+    def handler(request):
+        seen.append(request)
+        if "oauth2/v2.0/token" in request.url.path:
+            return httpx.Response(200, json={"access_token": "tok-1", "expires_in": 3600})
+        for m, suffix, resp in routes:
+            if request.method == m and str(request.url).endswith(suffix):
+                if isinstance(resp, list):
+                    resp = resp.pop(0) if len(resp) > 1 else resp[0]
+                return resp() if callable(resp) else resp
+        raise AssertionError(f"unexpected {request.method} {request.url}")
+
+    with patch("tps.mailer._http", lambda: httpx.Client(transport=httpx.MockTransport(handler))), \
+         patch("tps.mailer._sleep", sleeps.append):
+        mailer.deliver(message)
+    return [r for r in seen if "oauth2" not in r.url.path]
+
+
+def happy():
+    return [("POST", BASE, httpx.Response(201, json={"id": "D1"})),
+            ("POST", "/D1/attachments/createUploadSession", httpx.Response(201, json={"uploadUrl": UPLOAD})),
+            ("PUT", UPLOAD, [httpx.Response(200), httpx.Response(201)]),
+            ("POST", "/D1/send", httpx.Response(202)),
+            ("DELETE", "/D1", httpx.Response(204))]
+
+
+def test_deliver_small_uses_sendmail():
+    calls = drive(_msg(50, 1000), [("POST", "/sendMail", httpx.Response(202))])
+    assert [(r.method, r.url.path.split("/")[-1]) for r in calls] == [("POST", "sendMail")]
+
+
+def test_deliver_over_10mb_refused_before_any_request():
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(10_000_001), [])
+    assert str(e.value) == "attachments too large (10.0 MB, limit 10 MB)"
+    assert drive.seen == []
+
+
+def test_deliver_large_goes_through_a_draft():
+    import json as _j
+    calls = drive(_msg(3_500_000, 20_000, 50), happy())
+    assert [r.method for r in calls] == ["POST", "POST", "PUT", "PUT", "POST"]
+    draft = _j.loads(calls[0].content)
+    assert [a["name"] for a in draft["attachments"]] == ["f1.bin", "f2.bin"] and "saveToSentItems" not in draft
+    assert _j.loads(calls[1].content) == {"AttachmentItem": {
+        "attachmentType": "file", "name": "f0.bin", "size": 3_500_000, "contentType": "application/octet-stream"}}
+    puts = calls[2:4]
+    assert [p.headers["Content-Range"] for p in puts] == ["bytes 0-3276799/3500000", "bytes 3276800-3499999/3500000"]
+    assert all("Authorization" not in p.headers for p in puts)
+    assert calls[0].headers["Authorization"] == "Bearer tok-1"
+    assert calls[-1].url.path.endswith("/D1/send")
+
+
+def test_chunks_end_exactly_at_total():
+    calls = drive(_msg(2 * mailer.CHUNK), happy())
+    puts = [r for r in calls if r.method == "PUT"]
+    assert [p.headers["Content-Range"] for p in puts] == ["bytes 0-3276799/6553600", "bytes 3276800-6553599/6553600"]
+
+
+def test_upload_failure_deletes_the_draft():
+    routes = happy()
+    routes[2] = ("PUT", UPLOAD, httpx.Response(400, json={"error": {"message": "bad chunk"}}))
+    with pytest.raises(mailer.MailError, match="bad chunk") as e:
+        drive(_msg(3_500_000), routes)
+    assert not isinstance(e.value, mailer.SendUnknown)
+    assert [r.method for r in drive.seen if r.url.path.endswith("/D1")] == ["DELETE"]
+
+
+def test_failed_delete_is_swallowed_and_original_error_raised():
+    routes = happy()
+    routes[2] = ("PUT", UPLOAD, httpx.Response(400, json={"error": {"message": "bad chunk"}}))
+    routes[4] = ("DELETE", "/D1", httpx.Response(400))
+    with pytest.raises(mailer.MailError, match="bad chunk"):
+        drive(_msg(3_500_000), routes)
+
+
+def test_send_timeout_keeps_the_draft():
+    def boom():
+        raise httpx.ReadTimeout("slow")
+
+    routes = happy()
+    routes[3] = ("POST", "/D1/send", boom)
+    with pytest.raises(mailer.SendUnknown):
+        drive(_msg(3_500_000), routes)
+    assert not [r for r in drive.seen if r.method == "DELETE"]
+
+
+def test_draft_403_is_the_permission_message():
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(3_500_000), [("POST", BASE, httpx.Response(403))])
+    assert str(e.value) == mailer.READWRITE_MSG and not isinstance(e.value, mailer.AuthError)
+
+
+def test_draft_429_retries():
+    sleeps = []
+    routes = happy()
+    routes[0] = ("POST", BASE, [httpx.Response(429, headers={"Retry-After": "3"}),
+                                httpx.Response(201, json={"id": "D1"})])
+    drive(_msg(3_500_000), routes, sleeps)
+    assert sleeps == [3]
+
+
+def test_secret_never_in_draft_errors():
+    routes = happy()
+    routes[1] = ("POST", "/D1/attachments/createUploadSession", httpx.Response(500))
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(3_500_000), routes, sleeps=[])
+    assert SECRET not in str(e.value)

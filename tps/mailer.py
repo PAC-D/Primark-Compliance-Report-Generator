@@ -7,6 +7,7 @@ put in an error message.
 
 import base64
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass
@@ -16,6 +17,13 @@ import httpx
 _KEYS = ("MS_TENANT_ID", "MS_CLIENT_ID", "MS_CLIENT_SECRET", "MAIL_FROM")
 _SCOPE = "https://graph.microsoft.com/.default"
 _TRIES = 4
+MAX_ATTACHMENTS = 10_000_000
+SIMPLE_LIMIT = 4_000_000
+UPLOAD_MIN = 3_000_000
+CHUNK = 3_276_800  # 10 x 320 KiB, as Graph requires
+READWRITE_MSG = ("large attachments need the Mail.ReadWrite permission for primark@pac-d.com "
+                 "(ask the Microsoft 365 admin)")
+log = logging.getLogger(__name__)
 
 _token: tuple[str, float] | None = None  # (access token, expires_at)
 _sleep = time.sleep
@@ -118,34 +126,89 @@ def _graph_message(r: httpx.Response) -> str:
         return f"HTTP {r.status_code}"
 
 
-def send_mail(message: dict) -> None:
-    """POST sendMail (HTTP 202 is success). Raises MailError, AuthError or SendUnknown."""
+def _call(client, method, url, *, json=None, content=None, headers=None, authed=True,
+          ok=(200, 201, 202, 204), on_403=None, may_have_sent=False):
+    """One Graph request with the shared rules: token, one 401 refresh, 429/5xx retry."""
     global _token
-    url = f"https://graph.microsoft.com/v1.0/users/{_env('MAIL_FROM')}/sendMail"
     refreshed = False
     attempt = 0
-    with _http() as client:
-        while True:
-            had_cache = _token is not None
-            token = _get_token(client)
-            try:
-                r = client.post(url, json=message, headers={"Authorization": f"Bearer {token}"})
-            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):  # never sent
-                raise MailError("Could not reach Microsoft Graph") from None
-            except httpx.TransportError:  # anything else: the request may have gone out
+    while True:
+        had_cache = _token is not None
+        h = dict(headers or {})
+        if authed:
+            h["Authorization"] = f"Bearer {_get_token(client)}"
+        try:
+            r = client.request(method, url, json=json, content=content, headers=h)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):  # never sent
+            raise MailError("Could not reach Microsoft Graph") from None
+        except httpx.TransportError:  # anything else: the request may have gone out
+            if may_have_sent:
                 raise SendUnknown("Lost contact with Microsoft Graph; the email may have been sent") from None
-            if r.status_code == 202:
-                return
-            if r.status_code == 401 and had_cache and not refreshed:
-                _token, refreshed = None, True
-                continue
-            if r.status_code in (401, 403):
-                raise AuthError(r.status_code)
-            if r.status_code == 429 or r.status_code >= 500:
-                attempt += 1
-                if attempt >= _TRIES:
-                    raise MailError(f"Microsoft Graph kept failing (HTTP {r.status_code}): {_graph_message(r)}")
-                retry_after = r.headers.get("Retry-After", "")
-                _sleep(min(int(retry_after), 60) if retry_after.isdigit() else 2 ** attempt)
-                continue
-            raise MailError(_graph_message(r))
+            raise MailError("Could not reach Microsoft Graph") from None
+        if r.status_code in ok:
+            return r
+        if r.status_code == 401 and authed and had_cache and not refreshed:
+            _token, refreshed = None, True
+            continue
+        if r.status_code == 403 and on_403:
+            raise MailError(on_403)
+        if r.status_code in (401, 403):
+            raise AuthError(r.status_code)
+        if r.status_code == 429 or r.status_code >= 500:
+            attempt += 1
+            if attempt >= _TRIES:
+                raise MailError(f"Microsoft Graph kept failing (HTTP {r.status_code}): {_graph_message(r)}")
+            retry_after = r.headers.get("Retry-After", "")
+            _sleep(min(int(retry_after), 60) if retry_after.isdigit() else 2 ** attempt)
+            continue
+        raise MailError(_graph_message(r))
+
+
+def send_mail(message: dict) -> None:
+    """POST sendMail (HTTP 202 is success). Raises MailError, AuthError or SendUnknown."""
+    url = f"https://graph.microsoft.com/v1.0/users/{_env('MAIL_FROM')}/sendMail"
+    with _http() as client:
+        _call(client, "POST", url, json=message, ok=(202,), may_have_sent=True)
+
+
+def attachments_size(message: dict) -> int:
+    return sum(len(base64.b64decode(a["contentBytes"])) for a in message["message"].get("attachments", []))
+
+
+def deliver(message: dict) -> None:
+    """Send one message: one call when small, else a draft + upload sessions (up to 10 MB)."""
+    raw = attachments_size(message)
+    if raw > MAX_ATTACHMENTS:
+        raise MailError(f"attachments too large ({raw / 1_000_000:.1f} MB, limit 10 MB)")
+    if request_size(message) <= SIMPLE_LIMIT:
+        return send_mail(message)
+    base = f"https://graph.microsoft.com/v1.0/users/{_env('MAIL_FROM')}/messages"
+    atts = message["message"].get("attachments", [])
+    big = [a for a in atts if len(base64.b64decode(a["contentBytes"])) >= UPLOAD_MIN]
+    draft = {**message["message"], "attachments": [a for a in atts if a not in big]}
+    kw = {"on_403": READWRITE_MSG}
+    with _http() as client:
+        draft_id = _call(client, "POST", base, json=draft, **kw).json()["id"]
+        try:
+            for a in big:
+                data = base64.b64decode(a["contentBytes"])
+                item = {"attachmentType": "file", "name": a["name"], "size": len(data),
+                        "contentType": a["contentType"]}
+                session = _call(client, "POST", f"{base}/{draft_id}/attachments/createUploadSession",
+                                json={"AttachmentItem": item}, **kw)
+                upload_url = session.json()["uploadUrl"]
+                for start in range(0, len(data), CHUNK):
+                    chunk = data[start:start + CHUNK]
+                    _call(client, "PUT", upload_url, content=chunk, authed=False, **kw,
+                          headers={"Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{len(data)}"})
+            _call(client, "POST", f"{base}/{draft_id}/send", ok=(202,), may_have_sent=True, **kw)
+        except SendUnknown:
+            raise  # it may have gone out: keep the draft
+        except Exception as e:
+            try:
+                _call(client, "DELETE", f"{base}/{draft_id}")
+            except Exception as d:
+                log.warning("Could not delete draft email (%s)", type(d).__name__)
+            if isinstance(e, MailError):
+                raise
+            raise MailError("Unexpected reply from Microsoft Graph") from None
