@@ -49,7 +49,6 @@ class Result:
     details: list[str] = field(default_factory=list)
 
 
-MAX_REQUEST_BYTES = 4_000_000  # Graph's sendMail request limit, JSON incl. base64 attachments
 SEND_PAUSE = 2.5  # seconds between sends
 _pause = time.sleep  # test seam
 
@@ -390,11 +389,8 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
             pause_first = False
             try:
                 message = _supplier_message(supplier, report_month, emails, folder)
-                size = mailer.request_size(message)
-                if size > MAX_REQUEST_BYTES:
-                    raise mailer.MailError(f"attachments too large ({size / 1_000_000:.1f} MB)")
                 pause_first = True
-                mailer.send_mail(message)
+                mailer.deliver(message)
             except mailer.AuthError as e:
                 _log_send(report_month, supplier, region, emails, "failed", "failed (auth), not logged",
                           str(e), reraise=False)
@@ -437,10 +433,7 @@ def send_test_email(report_month: date, region: str, to: str, progress=_no_progr
     folder = Path(tempfile.mkdtemp())
     try:
         message = _supplier_message(supplier, report_month, [to], folder, "[TEST] ")
-        size = mailer.request_size(message)
-        if size > MAX_REQUEST_BYTES:
-            raise ValueError(f"attachments too large ({size / 1_000_000:.1f} MB)")
-        mailer.send_mail(message)
+        mailer.deliver(message)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         _close_browser_quietly()

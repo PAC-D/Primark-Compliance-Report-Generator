@@ -262,7 +262,7 @@ class TestSupplierEmails:
              patch("tps.actions.plan_recipients", return_value=plan) as pr, \
              patch("tps.actions._supplier_pdf", side_effect=fake_pdf) as pdf, \
              patch("tps.actions.supplier_workbook", return_value=b"xlsx") as wb, \
-             patch("tps.actions.mailer.send_mail") as send, \
+             patch("tps.actions.mailer.deliver") as send, \
              patch("tps.actions.log_email") as log, \
              patch("tps.actions.email_statuses", return_value={}) as statuses, \
              patch("tps.actions._pause") as pause, \
@@ -329,13 +329,21 @@ class TestSupplierEmails:
         assert env.send.call_count == 1
         assert [c.args[4] for c in env.log.call_args_list] == ["failed", "sent"]
 
-    def test_too_large_is_failed(self, env):
-        with patch("tps.actions.MAX_REQUEST_BYTES", 10):
-            result = self._run()
-        env.send.assert_not_called()
-        assert "Failed Alpha: attachments too large (0.0 MB)" in result.details
+    def test_too_large_comes_from_deliver(self, env):
+        msg = "attachments too large (12.3 MB, limit 10 MB)"
+        env.send.side_effect = [actions.mailer.MailError(msg), None]
+        result = self._run()
+        assert f"Failed Alpha: {msg}" in result.details
         assert env.log.call_args_list[0].args[4] == "failed"
-        assert env.log.call_args_list[0].kwargs == {"error": "attachments too large (0.0 MB)"}
+        assert env.log.call_args_list[0].kwargs == {"error": msg}
+
+    def test_readwrite_missing_fails_only_that_supplier(self, env):
+        env.send.side_effect = [actions.mailer.MailError(actions.mailer.READWRITE_MSG), None]
+        result = self._run()
+        assert result.summary == "Sent 1, failed 1, skipped 1"
+        assert f"Failed Alpha: {actions.mailer.READWRITE_MSG}" in result.details
+        assert [c.args[4] for c in env.log.call_args_list] == ["failed", "sent"]
+        assert env.log.call_args_list[0].kwargs == {"error": actions.mailer.READWRITE_MSG}
 
     def test_timeout_logs_unknown(self, env):
         env.send.side_effect = [actions.mailer.SendUnknown("timed out"), None]
