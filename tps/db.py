@@ -156,6 +156,18 @@ def email_statuses(report_month: date) -> dict[str, dict]:
             for r in rows}
 
 
+def email_failures(report_month: date) -> dict[str, str]:
+    """Error of the latest row per supplier for the month, for suppliers whose latest row is 'failed'."""
+    with get_engine().begin() as conn:
+        rows = conn.execute(text("""
+            SELECT DISTINCT ON (supplier) supplier, status, error
+            FROM supplier_email_log
+            WHERE report_month = :m
+            ORDER BY supplier, sent_at DESC, id DESC
+        """), {"m": report_month}).fetchall()
+    return {r.supplier: r.error for r in rows if r.status == "failed"}
+
+
 def email_summary(report_month: date) -> dict[str, dict]:
     """Per region with rows: last send time and distinct suppliers by their latest status."""
     with get_engine().begin() as conn:

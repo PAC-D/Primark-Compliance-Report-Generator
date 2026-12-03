@@ -38,8 +38,9 @@ EMAILS = {"alpha ltd": "a@x.com; a2@x.com", "beta co": "b@x.com", "mixed": "m@x.
 SENT = {"Done": {"status": "sent", "sent_at": "2026-11-02T09:00:00+00:00", "recipients": "d@x.com"}}
 
 
-def plan(month, region):
+def plan(month, region, failures=None):
     with (
+        patch("tps.supplier_email.email_failures", return_value=failures or {}),
         patch("tps.supplier_email.get_supplier_countries_by_month", return_value=ROWS),
         patch("tps.supplier_email.get_supplier_emails_map", return_value=EMAILS),
         patch("tps.supplier_email.email_statuses", return_value=SENT),
@@ -49,8 +50,8 @@ def plan(month, region):
 
 def test_bd_plan():
     p = plan(M, "BD")
-    assert p["to_send"] == [{"supplier": "Alpha Ltd", "emails": ["a@x.com", "a2@x.com"]},
-                            {"supplier": "beta co ", "emails": ["b@x.com"]}]
+    assert p["to_send"] == [{"supplier": "Alpha Ltd", "emails": ["a@x.com", "a2@x.com"], "last_error": None},
+                            {"supplier": "beta co ", "emails": ["b@x.com"], "last_error": None}]
     assert p["skipped"] == [{"supplier": "Gamma", "reason": "No email address on the Suppliers page"}]
     assert [s["supplier"] for s in p["already_sent"]] == ["Done"]
     assert p["already_sent"][0]["status"] == "sent"
@@ -58,7 +59,7 @@ def test_bd_plan():
 
 def test_cn_plan_takes_mixed_suppliers():
     p = plan(M, "CN")
-    assert p["to_send"] == [{"supplier": "Mixed", "emails": ["m@x.com"]}]
+    assert p["to_send"] == [{"supplier": "Mixed", "emails": ["m@x.com"], "last_error": None}]
     assert p["skipped"] == [] and p["already_sent"] == []
 
 
@@ -69,8 +70,21 @@ def test_supplier_with_no_countries_is_skipped_under_bd_only():
             patch("tps.supplier_email.get_supplier_countries_by_month", return_value=rows),
             patch("tps.supplier_email.get_supplier_emails_map", return_value={"nowhere": "n@x.com"}),
             patch("tps.supplier_email.email_statuses", return_value={}),
+            patch("tps.supplier_email.email_failures", return_value={}),
         ):
             p = se.plan_recipients(M, region)
         got = [s for s in p["skipped"] if s["supplier"] == "Nowhere"]
         assert got == ([{"supplier": "Nowhere", "reason": "No origin country in the data"}] if region == "BD" else [])
         assert all(s["supplier"] != "Nowhere" for s in p["to_send"])
+
+
+def test_to_send_carries_the_last_failure():
+    p = plan(M, "BD", {"Alpha Ltd": "attachments too large (5.4 MB)"})
+    assert [(s["supplier"], s["last_error"]) for s in p["to_send"]] == [
+        ("Alpha Ltd", "attachments too large (5.4 MB)"), ("beta co ", None)]
+
+
+def test_failed_then_sent_shows_no_failure():
+    p = plan(M, "BD", {"Done": "old error"})  # Done is already sent; failures never reach already_sent
+    assert [s["supplier"] for s in p["already_sent"]] == ["Done"]
+    assert "last_error" not in p["already_sent"][0]

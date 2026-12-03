@@ -18,7 +18,7 @@ type Region = "BD" | "CN";
 type Summary = { last_sent: string; sent: number; failed: number; unknown: number } | null;
 type EmailStatus = { configured: boolean; regions: Record<Region, { enabled: boolean; summary: Summary }> };
 type Preview = {
-  to_send: { supplier: string; emails: string[] }[];
+  to_send: { supplier: string; emails: string[]; last_error: string | null }[];
   skipped: { supplier: string; reason: string }[];
   already_sent: { supplier: string; emails: string[]; status: "sent" | "unknown"; sent_at: string }[];
 };
@@ -94,7 +94,11 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
             {toSend.length > 0 && (
               <div className="flex flex-col gap-1">
                 <h3 className={heading}>To send</h3>
-                {toSend.map((s) => <p key={s.supplier}>{s.supplier} <span className="text-ink2">· {s.emails.join(", ")}</span></p>)}
+                {toSend.map((s) => (
+                  <p key={s.supplier}>{s.supplier} <span className="text-ink2">· {s.emails.join(", ")}</span>
+                    {s.last_error && <span className="block text-xs text-danger">Failed last time: {s.last_error}</span>}
+                  </p>
+                ))}
               </div>
             )}
             {skipped.length > 0 && (
@@ -128,7 +132,9 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={send} disabled={!preview || n === 0 || busy || working}>Send to {plural(n, "supplier")}</Button>
+          <Button onClick={send} disabled={!preview || n === 0 || busy || working}>
+            {already.length > 0 || toSend.some((s) => s.last_error) ? `Send to the ${int(n)} not yet sent` : `Send to ${plural(n, "supplier")}`}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

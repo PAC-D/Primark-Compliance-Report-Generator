@@ -3,7 +3,7 @@ from datetime import date
 
 from tps.common import report_region, split_emails
 from tps.config import ASSETS_DIR
-from tps.db import email_statuses
+from tps.db import email_failures, email_statuses
 from tps.mailer import Attachment
 from tps.metrics.summary import get_supplier_emails_map
 from tps.metrics.supplier import get_supplier_countries_by_month
@@ -41,6 +41,7 @@ def plan_recipients(report_month: date, region: str) -> dict:
     month = f"{report_month:%Y-%m}"
     emails_map = get_supplier_emails_map()
     done = email_statuses(report_month)
+    failed = email_failures(report_month)
     plan = {"to_send": [], "skipped": [], "already_sent": []}
     for supplier, m, countries in get_supplier_countries_by_month():
         if m != month:
@@ -56,7 +57,7 @@ def plan_recipients(report_month: date, region: str) -> dict:
             plan["already_sent"].append({"supplier": supplier, "emails": emails,
                                          "status": done[supplier]["status"], "sent_at": done[supplier]["sent_at"]})
         elif emails:
-            plan["to_send"].append({"supplier": supplier, "emails": emails})
+            plan["to_send"].append({"supplier": supplier, "emails": emails, "last_error": failed.get(supplier)})
         else:
             plan["skipped"].append({"supplier": supplier, "reason": "No email address on the Suppliers page"})
     for lst in plan.values():
