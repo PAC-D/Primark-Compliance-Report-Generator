@@ -19,7 +19,7 @@ _SCOPE = "https://graph.microsoft.com/.default"
 _TRIES = 4
 MAX_ATTACHMENTS = 10_000_000
 SIMPLE_LIMIT = 4_000_000
-UPLOAD_MIN = 3_000_000
+UPLOAD_MIN = 2_500_000
 CHUNK = 3_276_800  # 10 x 320 KiB, as Graph requires
 READWRITE_MSG = ("large attachments need the Mail.ReadWrite permission for primark@pac-d.com "
                  "(ask the Microsoft 365 admin)")
@@ -128,7 +128,7 @@ def _graph_message(r: httpx.Response) -> str:
 
 def _call(client, method, url, *, json=None, content=None, headers=None, authed=True,
           ok=(200, 201, 202, 204), on_403=None, may_have_sent=False,
-          unknown_5xx=False):
+          unknown_5xx=False, retry_5xx=True):
     """One Graph request with the shared rules: token, one 401 refresh, 429/5xx retry."""
     global _token
     refreshed = False
@@ -159,6 +159,8 @@ def _call(client, method, url, *, json=None, content=None, headers=None, authed=
             raise AuthError(r.status_code)
         if r.status_code >= 500 and unknown_5xx:  # Graph may have sent it; a retry could not tell
             raise SendUnknown(f"Microsoft Graph failed (HTTP {r.status_code}) after the send; the email may have been sent")
+        if r.status_code >= 500 and not retry_5xx:  # a retry could leave an orphan, sendable draft
+            raise MailError(f"Microsoft Graph failed (HTTP {r.status_code}): {_graph_message(r)}")
         if r.status_code == 429 or r.status_code >= 500:
             attempt += 1
             if attempt >= _TRIES:
@@ -194,7 +196,7 @@ def deliver(message: dict) -> None:
     draft = {**message["message"], "attachments": [a for a in atts if a.get("isInline")]}
     kw = {"on_403": READWRITE_MSG}
     with _http() as client:
-        r = _call(client, "POST", base, json=draft, **kw)
+        r = _call(client, "POST", base, json=draft, retry_5xx=False, **kw)
         try:
             draft_id = r.json()["id"]
         except (ValueError, KeyError, TypeError):

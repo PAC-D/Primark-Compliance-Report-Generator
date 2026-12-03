@@ -399,7 +399,7 @@ def send_supplier_emails(report_month: date, region: str, resend: bool = False,
                 _log_send(report_month, supplier, region, emails, "unknown", "unknown send, not logged", str(e),
                           lost="may have been emailed")
                 unknown += 1
-                details.append(f"Unknown {supplier}: {e}; check Sent Items before sending again")
+                details.append(f"Unknown {supplier}: {e}; check Sent Items before sending again; if it isn't in Sent Items, delete the leftover draft in Drafts")
             except Exception as e:
                 logger.exception(f"Email to {supplier} failed")
                 _log_send(report_month, supplier, region, emails, "failed", "failed, not logged", str(e))

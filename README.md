@@ -241,6 +241,8 @@ the server's `.env`, the send buttons stay disabled.
      Test-ServicePrincipalAuthorization -Identity <application (client) ID> -Resource primark@pac-d.com
      ```
 
+     Tenants on the older route: grant `Mail.ReadWrite` as an Entra application permission too; the same `ApplicationAccessPolicy` covers it.
+
      Without it, those suppliers fail with a message asking for the permission;
      the rest still send.
 4. Certificates & secrets, New client secret, 24 months. Note the expiry date.

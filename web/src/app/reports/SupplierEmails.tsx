@@ -133,7 +133,7 @@ function SendDialog({ month, region, busy, onClose }: { month: string; region: R
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={send} disabled={!preview || n === 0 || busy || working}>
-            {already.length > 0 || toSend.some((s) => s.last_error) ? `Send to the ${int(n)} not yet sent` : `Send to ${plural(n, "supplier")}`}
+            {!again && (already.length > 0 || toSend.some((s) => s.last_error)) ?`Send to the ${int(n)} not yet sent` : `Send to ${plural(n, "supplier")}`}
           </Button>
         </DialogFooter>
       </DialogContent>

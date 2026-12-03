@@ -300,6 +300,18 @@ def test_draft_429_retries():
     assert sleeps == [3]
 
 
+def test_draft_5xx_is_a_plain_error_without_retry():
+    sleeps = []
+    with pytest.raises(mailer.MailError) as e:
+        drive(_msg(3_500_000), [("POST", BASE, httpx.Response(503))], sleeps)
+    assert not isinstance(e.value, mailer.SendUnknown)
+    assert sleeps == [] and len([r for r in drive.seen if r.url.path.endswith("/messages")]) == 1
+
+
+def test_upload_min_is_2_5mb():
+    assert mailer.UPLOAD_MIN == 2_500_000
+
+
 def test_secret_never_in_draft_errors(caplog):
     routes = happy()
     routes[1] = ("POST", "/D1/attachments/createUploadSession",
@@ -373,7 +385,7 @@ def test_mid_size_attachments_are_added_one_by_one():
     routes = [("POST", BASE, httpx.Response(201, json={"id": "D1"})),
               ("POST", "/D1/attachments", httpx.Response(201, json={})),
               ("POST", "/D1/send", httpx.Response(202))]
-    calls = drive(_msg(2_500_000, 2_500_000, 50), routes)
+    calls = drive(_msg(2_499_999, 2_499_999, 50), routes)
     assert [r.url.path.split("messages")[-1] for r in calls] == ["", "/D1/attachments", "/D1/attachments", "/D1/send"]
     draft = _j.loads(calls[0].content)
     assert [a["isInline"] for a in draft["attachments"]] == [True]

@@ -349,7 +349,7 @@ class TestSupplierEmails:
         env.send.side_effect = [actions.mailer.SendUnknown("timed out"), None]
         result = self._run()
         assert env.log.call_args_list[0].args[4] == "unknown"
-        assert any(d.startswith("Unknown Alpha") and "Sent Items" in d for d in result.details)
+        assert any(d.startswith("Unknown Alpha") and "Sent Items" in d and "delete the leftover draft in Drafts" in d for d in result.details)
         assert result.summary == "Sent 1, failed 0, skipped 1, unknown 1"
 
     def test_sent_but_not_logged_is_reported_in_the_log(self, env, caplog):
